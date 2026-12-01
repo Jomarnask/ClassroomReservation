@@ -59,6 +59,18 @@ class AuditLogController
         );
     }
 
+    /**
+     * POST /api/auth/password-reset-log (authenticated user)
+     * Records the signed-in user's password reset completion in public.audit_logs.
+     */
+    public function logPasswordReset(Request $request): void
+    {
+        $user = $this->user($request);
+        $this->service->recordPasswordReset($user);
+
+        Response::success([], 'Password reset logged successfully.');
+    }
+
     private function user(Request $request): AuthenticatedUser
     {
         $user = $request->getUser();

@@ -169,6 +169,7 @@
     // search, limit, offset } -> { items: [...], matched: n, total: n }
     auditLogs: {
       list: function (filters) { return request('/api/audit-logs' + toQuery(filters)); },
+      logPasswordReset: function () { return request('/api/auth/password-reset-log', { method: 'POST', silent: true }); },
     },
     // Notification bell. The database creates the notifications; each user only sees their own.
     notifications: {
