@@ -41,7 +41,7 @@
     { value: 3, label: '3rd Year' },
     { value: 4, label: '4th Year' }
   ];
-  const SECTIONS = [1, 2];
+  const SECTIONS = [1, 2, 3];
 
   // ── Helpers ─────────────────────────────────────────────────────────────
   // '08:00 AM' -> 480
