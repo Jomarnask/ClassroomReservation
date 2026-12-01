@@ -335,6 +335,25 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function startButtonCooldown(btn, labelEl, idleText, seconds) {
+    let remaining = seconds;
+    if (btn) btn.disabled = true;
+    if (labelEl) labelEl.textContent = `Resend in ${remaining}s`;
+
+    const timer = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) {
+        clearInterval(timer);
+        if (btn) btn.disabled = false;
+        if (labelEl) labelEl.textContent = idleText;
+        return;
+      }
+      if (labelEl) labelEl.textContent = `Resend in ${remaining}s`;
+    }, 1000);
+
+    return timer;
+  }
+
   /* ==========================================================================
      4. FORGOT PASSWORD PAGE SPECIFIC SCRIPTS
      ========================================================================== */
@@ -343,28 +362,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const emailInput = document.getElementById('pupWebmail');
     const sendBtn = document.getElementById('sendResetBtn');
     const sendBtnText = document.getElementById('sendResetBtnText');
-    const statusBanner = document.getElementById('resetRequestBanner');
-    const statusMsg = document.getElementById('resetRequestMessage');
-    let cooldownTimer = null;
-
-    function startCooldown(seconds) {
-      if (cooldownTimer) clearInterval(cooldownTimer);
-      let remaining = seconds;
-      if (sendBtn) sendBtn.disabled = true;
-      if (sendBtnText) sendBtnText.textContent = `Resend available in ${remaining}s`;
-
-      cooldownTimer = setInterval(() => {
-        remaining--;
-        if (remaining <= 0) {
-          clearInterval(cooldownTimer);
-          cooldownTimer = null;
-          if (sendBtn) sendBtn.disabled = false;
-          if (sendBtnText) sendBtnText.textContent = 'Send Password Reset Link';
-          return;
-        }
-        if (sendBtnText) sendBtnText.textContent = `Resend available in ${remaining}s`;
-      }, 1000);
-    }
 
     forgotPasswordForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -382,36 +379,35 @@ document.addEventListener('DOMContentLoaded', () => {
       if (sendBtnText) sendBtnText.textContent = 'Sending...';
 
       try {
-        const redirectTo = new URL('reset-password.html', window.location.href).href;
-        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
 
         if (error && error.status === 429) {
           crsModal.warning('Too many reset requests. Please wait a minute before trying again.', { title: 'Rate Limit Reached' });
-          startCooldown(60);
+          startButtonCooldown(sendBtn, sendBtnText, 'Send Verification Code', 60);
           return;
         }
 
-        if (statusBanner && statusMsg) {
-          statusMsg.textContent = 'If an account with that PUP Webmail exists, a password reset link has been sent. Please check your inbox and spam folder.';
-          statusBanner.classList.remove('hidden');
-        }
-        startCooldown(60);
+        sessionStorage.setItem('pup_reset_email', email);
+        sessionStorage.setItem('pup_reset_sent_at', String(Date.now()));
+        window.location.href = 'reset-password.html?sent=1';
       } catch (err) {
         console.error('Forgot Password Error:', err);
         if (sendBtn) sendBtn.disabled = false;
-        if (sendBtnText) sendBtnText.textContent = 'Send Password Reset Link';
+        if (sendBtnText) sendBtnText.textContent = 'Send Verification Code';
         crsModal.error('Unable to send reset request right now. Please try again later.');
       }
     });
   }
 
   /* ==========================================================================
-     5. RESET PASSWORD PAGE SPECIFIC SCRIPTS
+     5. RESET PASSWORD PAGE SPECIFIC SCRIPTS (6-digit OTP)
      ========================================================================== */
   const resetPasswordForm = document.getElementById('resetPasswordForm');
   if (resetPasswordForm) {
-    const loadingEl = document.getElementById('recoveryLoading');
-    const invalidEl = document.getElementById('recoveryInvalid');
+    const emailInput = document.getElementById('pupWebmail');
+    const otpInput = document.getElementById('otpCode');
+    const resendBtn = document.getElementById('resendOtpBtn');
+    const sentBanner = document.getElementById('otpSentBanner');
     const pwdInput = document.getElementById('password');
     const confirmInput = document.getElementById('confirmPassword');
     const pwdErrorEl = document.getElementById('passwordError');
@@ -419,53 +415,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initPasswordStrength();
 
-    let recoveryResolved = false;
-
-    function showRecoveryForm() {
-      if (recoveryResolved) return;
-      recoveryResolved = true;
-      if (loadingEl) loadingEl.classList.add('hidden');
-      if (invalidEl) invalidEl.classList.add('hidden');
-      resetPasswordForm.classList.remove('hidden');
+    const savedEmail = sessionStorage.getItem('pup_reset_email');
+    if (savedEmail && emailInput && !emailInput.value) {
+      emailInput.value = savedEmail;
     }
 
-    function showInvalidLink() {
-      if (recoveryResolved) return;
-      recoveryResolved = true;
-      if (loadingEl) loadingEl.classList.add('hidden');
-      resetPasswordForm.classList.add('hidden');
-      if (invalidEl) invalidEl.classList.remove('hidden');
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('sent') === '1' && sentBanner) {
+      sentBanner.classList.remove('hidden');
+      const sentAt = Number(sessionStorage.getItem('pup_reset_sent_at') || 0);
+      const elapsed = Math.floor((Date.now() - sentAt) / 1000);
+      if (elapsed >= 0 && elapsed < 60 && resendBtn) {
+        startButtonCooldown(resendBtn, resendBtn, 'Resend Code', 60 - elapsed);
+      }
     }
 
-    const searchParams = new URLSearchParams(window.location.search);
-    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-    const hasUrlError = searchParams.has('error') || hashParams.has('error');
+    if (otpInput) {
+      otpInput.addEventListener('input', () => {
+        otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 6);
+      });
+    }
 
-    if (hasUrlError) {
-      showInvalidLink();
-    } else {
-      const { data: { subscription } } = supabaseClient.auth.onAuthStateChange((event, session) => {
-        if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session)) {
-          showRecoveryForm();
+    if (resendBtn) {
+      resendBtn.addEventListener('click', async () => {
+        const email = emailInput?.value?.trim() || '';
+        if (!isInstitutionalEmail(email)) {
+          crsModal.warning(
+            'Please enter your @iskolarngbayan.pup.edu.ph or @pup.edu.ph webmail address first.',
+            { title: 'Invalid Email' }
+          );
+          return;
+        }
+
+        resendBtn.disabled = true;
+        resendBtn.textContent = 'Sending...';
+        try {
+          const { error } = await supabaseClient.auth.resetPasswordForEmail(email);
+          if (error && error.status === 429) {
+            crsModal.warning('Too many reset requests. Please wait a minute before trying again.', { title: 'Rate Limit Reached' });
+          } else if (sentBanner) {
+            sentBanner.classList.remove('hidden');
+          }
+          sessionStorage.setItem('pup_reset_email', email);
+          sessionStorage.setItem('pup_reset_sent_at', String(Date.now()));
+          startButtonCooldown(resendBtn, resendBtn, 'Resend Code', 60);
+        } catch (err) {
+          console.error('Resend OTP Error:', err);
+          resendBtn.disabled = false;
+          resendBtn.textContent = 'Resend Code';
+          crsModal.error('Unable to resend code right now. Please try again.');
         }
       });
-
-      // Allow Supabase JS to process hash / PKCE code on initial load, then check session
-      setTimeout(async () => {
-        if (recoveryResolved) return;
-        try {
-          const { data: { session } } = await supabaseClient.auth.getSession();
-          if (session) {
-            showRecoveryForm();
-          } else {
-            subscription?.unsubscribe();
-            showInvalidLink();
-          }
-        } catch (err) {
-          console.error('Recovery session check failed:', err);
-          showInvalidLink();
-        }
-      }, 600);
     }
 
     if (confirmInput && pwdInput && pwdErrorEl) {
@@ -475,10 +475,27 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
+    let verifiedRecoveryEmail = null;
+
     resetPasswordForm.addEventListener('submit', async (e) => {
       e.preventDefault();
+      const email = emailInput?.value?.trim() || '';
+      const otpCode = otpInput?.value?.trim() || '';
       const newPassword = pwdInput?.value || '';
       const confirmPassword = confirmInput?.value || '';
+
+      if (!isInstitutionalEmail(email)) {
+        crsModal.warning(
+          'Please enter a valid @iskolarngbayan.pup.edu.ph or @pup.edu.ph webmail address.',
+          { title: 'Invalid Email' }
+        );
+        return;
+      }
+
+      if (!/^\d{6}$/.test(otpCode) && verifiedRecoveryEmail !== email) {
+        crsModal.warning('Please enter the 6-digit verification code sent to your email.', { title: 'Invalid Code' });
+        return;
+      }
 
       if (newPassword.length < 8) {
         crsModal.warning('Password must be at least 8 characters long.', { title: 'Weak Password' });
@@ -494,11 +511,27 @@ document.addEventListener('DOMContentLoaded', () => {
       if (submitBtn) submitBtn.disabled = true;
 
       try {
-        const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+        // Verify the 6-digit recovery OTP first (skip if already verified for this email on retry)
+        if (verifiedRecoveryEmail !== email) {
+          const { error: otpError } = await supabaseClient.auth.verifyOtp({
+            email: email,
+            token: otpCode,
+            type: 'recovery',
+          });
 
-        if (error) {
+          if (otpError) {
+            if (submitBtn) submitBtn.disabled = false;
+            crsModal.error(`Invalid or expired verification code: ${otpError.message}`);
+            return;
+          }
+          verifiedRecoveryEmail = email;
+        }
+
+        const { error: updateError } = await supabaseClient.auth.updateUser({ password: newPassword });
+
+        if (updateError) {
           if (submitBtn) submitBtn.disabled = false;
-          crsModal.error(`Failed to update password: ${error.message}`);
+          crsModal.error(`Failed to update password: ${updateError.message}`);
           return;
         }
 
@@ -511,6 +544,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
+        sessionStorage.removeItem('pup_reset_email');
+        sessionStorage.removeItem('pup_reset_sent_at');
         await supabaseClient.auth.signOut();
         await crsModal.success(
           'Your password has been updated. Please log in with your new password.',
