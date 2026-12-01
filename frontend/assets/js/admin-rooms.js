@@ -43,7 +43,7 @@ window.supabaseClient = client;
     { value: 3, label: '3rd Year' },
     { value: 4, label: '4th Year' }
   ];
-  var SECTIONS = [1, 2];
+  var SECTIONS = [1, 2, 3];
 
   // 'BS of Information Technology (BSIT)', 3, 1 -> 'BSIT 3-1'
   function classText(program, year, section) {
