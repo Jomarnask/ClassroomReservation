@@ -432,7 +432,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (otpInput) {
       otpInput.addEventListener('input', () => {
-        otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 6);
+        otpInput.value = otpInput.value.replace(/\D/g, '').slice(0, 8);
       });
     }
 
@@ -492,8 +492,8 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
-      if (!/^\d{6}$/.test(otpCode) && verifiedRecoveryEmail !== email) {
-        crsModal.warning('Please enter the 6-digit verification code sent to your email.', { title: 'Invalid Code' });
+      if (!/^\d{8}$/.test(otpCode) && verifiedRecoveryEmail !== email) {
+        crsModal.warning('Please enter the 8-digit verification code sent to your email.', { title: 'Invalid Code' });
         return;
       }
 
