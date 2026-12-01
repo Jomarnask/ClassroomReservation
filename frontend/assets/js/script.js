@@ -22,6 +22,63 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   /* ==========================================================================
+     1b. SHARED: Password Strength Meter & Institutional Email Check
+     ========================================================================== */
+  function initPasswordStrength() {
+    const passwordInput = document.getElementById('password');
+    const strengthBar = document.getElementById('strengthBar');
+    const strengthLabel = document.getElementById('strengthLabel');
+    if (!passwordInput || !strengthBar || !strengthLabel) return;
+
+    function calculateStrength(pwd) {
+      let score = 0;
+      if (pwd.length >= 8) score++;
+      if (pwd.length >= 12) score++;
+      if (/[a-z]/.test(pwd)) score++;
+      if (/[A-Z]/.test(pwd)) score++;
+      if (/\d/.test(pwd)) score++;
+      if (/[^A-Za-z0-9]/.test(pwd)) score++;
+      return { score };
+    }
+
+    passwordInput.addEventListener('input', () => {
+      const value = passwordInput.value;
+      const strength = calculateStrength(value);
+
+      strengthBar.classList.remove('strength-weak', 'strength-medium', 'strength-strong');
+
+      if (value.length === 0) {
+        strengthBar.style.width = '0%';
+        strengthLabel.textContent = 'Strong Entropy';
+        strengthLabel.className = 'text-xs text-gray-400';
+        return;
+      }
+
+      if (strength.score <= 2) {
+        strengthBar.style.width = '33%';
+        strengthBar.classList.add('strength-weak');
+        strengthLabel.textContent = 'Weak Entropy';
+        strengthLabel.className = 'text-xs text-red-500';
+      } else if (strength.score <= 4) {
+        strengthBar.style.width = '66%';
+        strengthBar.classList.add('strength-medium');
+        strengthLabel.textContent = 'Moderate Entropy';
+        strengthLabel.className = 'text-xs text-yellow-600';
+      } else {
+        strengthBar.style.width = '100%';
+        strengthBar.classList.add('strength-strong');
+        strengthLabel.textContent = 'Strong Entropy';
+        strengthLabel.className = 'text-xs text-green-600';
+      }
+    });
+  }
+
+  function isInstitutionalEmail(email) {
+    const lower = String(email || '').trim().toLowerCase();
+    return lower.endsWith('@iskolarngbayan.pup.edu.ph') || lower.endsWith('@pup.edu.ph');
+  }
+
+  /* ==========================================================================
      2. SIGN-UP PAGE SPECIFIC SCRIPTS (unchanged)
      ========================================================================== */
   const signupForm = document.getElementById('signupForm');
@@ -63,54 +120,7 @@ document.addEventListener('DOMContentLoaded', () => {
       });
     }
 
-    // Password strength meter
-    const passwordInput = document.getElementById('password');
-    const strengthBar = document.getElementById('strengthBar');
-    const strengthLabel = document.getElementById('strengthLabel');
-
-    if (passwordInput && strengthBar && strengthLabel) {
-      passwordInput.addEventListener('input', () => {
-        const value = passwordInput.value;
-        const strength = calculateStrength(value);
-
-        strengthBar.classList.remove('strength-weak', 'strength-medium', 'strength-strong');
-
-        if (value.length === 0) {
-          strengthBar.style.width = '0%';
-          strengthLabel.textContent = 'Strong Entropy';
-          strengthLabel.className = 'text-xs text-gray-400';
-          return;
-        }
-
-        if (strength.score <= 2) {
-          strengthBar.style.width = '33%';
-          strengthBar.classList.add('strength-weak');
-          strengthLabel.textContent = 'Weak Entropy';
-          strengthLabel.className = 'text-xs text-red-500';
-        } else if (strength.score <= 4) {
-          strengthBar.style.width = '66%';
-          strengthBar.classList.add('strength-medium');
-          strengthLabel.textContent = 'Moderate Entropy';
-          strengthLabel.className = 'text-xs text-yellow-600';
-        } else {
-          strengthBar.style.width = '100%';
-          strengthBar.classList.add('strength-strong');
-          strengthLabel.textContent = 'Strong Entropy';
-          strengthLabel.className = 'text-xs text-green-600';
-        }
-      });
-
-      function calculateStrength(pwd) {
-        let score = 0;
-        if (pwd.length >= 8) score++;
-        if (pwd.length >= 12) score++;
-        if (/[a-z]/.test(pwd)) score++;
-        if (/[A-Z]/.test(pwd)) score++;
-        if (/\d/.test(pwd)) score++;
-        if (/[^A-Za-z0-9]/.test(pwd)) score++;
-        return { score };
-      }
-    }
+    initPasswordStrength();
 
     // Form submission with Supabase Auth Integration
     signupForm.addEventListener('submit', async (e) => {
@@ -321,6 +331,196 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         console.error('Unexpected Login Error:', err);
         crsModal.error('An error occurred during login. Please try again.');
+      }
+    });
+  }
+
+  /* ==========================================================================
+     4. FORGOT PASSWORD PAGE SPECIFIC SCRIPTS
+     ========================================================================== */
+  const forgotPasswordForm = document.getElementById('forgotPasswordForm');
+  if (forgotPasswordForm) {
+    const emailInput = document.getElementById('pupWebmail');
+    const sendBtn = document.getElementById('sendResetBtn');
+    const sendBtnText = document.getElementById('sendResetBtnText');
+    const statusBanner = document.getElementById('resetRequestBanner');
+    const statusMsg = document.getElementById('resetRequestMessage');
+    let cooldownTimer = null;
+
+    function startCooldown(seconds) {
+      if (cooldownTimer) clearInterval(cooldownTimer);
+      let remaining = seconds;
+      if (sendBtn) sendBtn.disabled = true;
+      if (sendBtnText) sendBtnText.textContent = `Resend available in ${remaining}s`;
+
+      cooldownTimer = setInterval(() => {
+        remaining--;
+        if (remaining <= 0) {
+          clearInterval(cooldownTimer);
+          cooldownTimer = null;
+          if (sendBtn) sendBtn.disabled = false;
+          if (sendBtnText) sendBtnText.textContent = 'Send Password Reset Link';
+          return;
+        }
+        if (sendBtnText) sendBtnText.textContent = `Resend available in ${remaining}s`;
+      }, 1000);
+    }
+
+    forgotPasswordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = emailInput?.value?.trim() || '';
+
+      if (!isInstitutionalEmail(email)) {
+        crsModal.warning(
+          'Please enter a valid @iskolarngbayan.pup.edu.ph or @pup.edu.ph webmail address.',
+          { title: 'Invalid Email' }
+        );
+        return;
+      }
+
+      if (sendBtn) sendBtn.disabled = true;
+      if (sendBtnText) sendBtnText.textContent = 'Sending...';
+
+      try {
+        const redirectTo = new URL('reset-password.html', window.location.href).href;
+        const { error } = await supabaseClient.auth.resetPasswordForEmail(email, { redirectTo });
+
+        if (error && error.status === 429) {
+          crsModal.warning('Too many reset requests. Please wait a minute before trying again.', { title: 'Rate Limit Reached' });
+          startCooldown(60);
+          return;
+        }
+
+        if (statusBanner && statusMsg) {
+          statusMsg.textContent = 'If an account with that PUP Webmail exists, a password reset link has been sent. Please check your inbox and spam folder.';
+          statusBanner.classList.remove('hidden');
+        }
+        startCooldown(60);
+      } catch (err) {
+        console.error('Forgot Password Error:', err);
+        if (sendBtn) sendBtn.disabled = false;
+        if (sendBtnText) sendBtnText.textContent = 'Send Password Reset Link';
+        crsModal.error('Unable to send reset request right now. Please try again later.');
+      }
+    });
+  }
+
+  /* ==========================================================================
+     5. RESET PASSWORD PAGE SPECIFIC SCRIPTS
+     ========================================================================== */
+  const resetPasswordForm = document.getElementById('resetPasswordForm');
+  if (resetPasswordForm) {
+    const loadingEl = document.getElementById('recoveryLoading');
+    const invalidEl = document.getElementById('recoveryInvalid');
+    const pwdInput = document.getElementById('password');
+    const confirmInput = document.getElementById('confirmPassword');
+    const pwdErrorEl = document.getElementById('passwordError');
+    const submitBtn = document.getElementById('resetSubmitBtn');
+
+    initPasswordStrength();
+
+    let recoveryResolved = false;
+
+    function showRecoveryForm() {
+      if (recoveryResolved) return;
+      recoveryResolved = true;
+      if (loadingEl) loadingEl.classList.add('hidden');
+      if (invalidEl) invalidEl.classList.add('hidden');
+      resetPasswordForm.classList.remove('hidden');
+    }
+
+    function showInvalidLink() {
+      if (recoveryResolved) return;
+      recoveryResolved = true;
+      if (loadingEl) loadingEl.classList.add('hidden');
+      resetPasswordForm.classList.add('hidden');
+      if (invalidEl) invalidEl.classList.remove('hidden');
+    }
+
+    const searchParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const hasUrlError = searchParams.has('error') || hashParams.has('error');
+
+    if (hasUrlError) {
+      showInvalidLink();
+    } else {
+      const { data: { subscription } } = supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (event === 'PASSWORD_RECOVERY' || (event === 'SIGNED_IN' && session)) {
+          showRecoveryForm();
+        }
+      });
+
+      // Allow Supabase JS to process hash / PKCE code on initial load, then check session
+      setTimeout(async () => {
+        if (recoveryResolved) return;
+        try {
+          const { data: { session } } = await supabaseClient.auth.getSession();
+          if (session) {
+            showRecoveryForm();
+          } else {
+            subscription?.unsubscribe();
+            showInvalidLink();
+          }
+        } catch (err) {
+          console.error('Recovery session check failed:', err);
+          showInvalidLink();
+        }
+      }, 600);
+    }
+
+    if (confirmInput && pwdInput && pwdErrorEl) {
+      confirmInput.addEventListener('input', () => {
+        const mismatch = confirmInput.value.length > 0 && pwdInput.value !== confirmInput.value;
+        pwdErrorEl.classList.toggle('hidden', !mismatch);
+      });
+    }
+
+    resetPasswordForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const newPassword = pwdInput?.value || '';
+      const confirmPassword = confirmInput?.value || '';
+
+      if (newPassword.length < 8) {
+        crsModal.warning('Password must be at least 8 characters long.', { title: 'Weak Password' });
+        return;
+      }
+
+      if (newPassword !== confirmPassword) {
+        if (pwdErrorEl) pwdErrorEl.classList.remove('hidden');
+        crsModal.warning('Passwords do not match.', { title: 'Validation Error' });
+        return;
+      }
+
+      if (submitBtn) submitBtn.disabled = true;
+
+      try {
+        const { error } = await supabaseClient.auth.updateUser({ password: newPassword });
+
+        if (error) {
+          if (submitBtn) submitBtn.disabled = false;
+          crsModal.error(`Failed to update password: ${error.message}`);
+          return;
+        }
+
+        // Best-effort audit log while recovery session is still active
+        if (window.crsApi?.auditLogs?.logPasswordReset) {
+          try {
+            await window.crsApi.auditLogs.logPasswordReset();
+          } catch (logErr) {
+            console.warn('Password reset audit log skipped:', logErr);
+          }
+        }
+
+        await supabaseClient.auth.signOut();
+        await crsModal.success(
+          'Your password has been updated. Please log in with your new password.',
+          { title: 'Password Updated' }
+        );
+        window.location.replace('login.html');
+      } catch (err) {
+        console.error('Reset Password Error:', err);
+        if (submitBtn) submitBtn.disabled = false;
+        crsModal.error('An unexpected error occurred while updating your password.');
       }
     });
   }
