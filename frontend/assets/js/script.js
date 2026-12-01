@@ -536,9 +536,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         // Best-effort audit log while recovery session is still active
-        if (window.crsApi?.auditLogs?.logPasswordReset) {
+        if (window.api?.auditLogs?.logPasswordReset) {
           try {
-            await window.crsApi.auditLogs.logPasswordReset();
+            await window.api.auditLogs.logPasswordReset();
           } catch (logErr) {
             console.warn('Password reset audit log skipped:', logErr);
           }
