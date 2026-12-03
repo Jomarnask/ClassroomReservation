@@ -24,6 +24,7 @@
     profile: null,
     role: 'Student',
     reservations: [],
+    classes: [],
     activeFilter: 'all',
     searchQuery: '',
     toastTimer: null,
@@ -92,7 +93,34 @@
     return name ? 'Prof. ' + name : 'Unassigned';
   }
 
-  // ── Load Data From Supabase ─────────────────────────────────────────────
+  const WEEKDAY_NUM = { monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, sunday: 7 };
+
+  function nextDateForClass(dayOfWeek, endTimeRaw) {
+    const target = WEEKDAY_NUM[String(dayOfWeek || '').toLowerCase()];
+    if (!target || target === 7) return null;
+
+    const now = new Date();
+    const todayYmd = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const [hh, mm] = now.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Manila', hour12: false, hour: '2-digit', minute: '2-digit'
+    }).split(':').map(Number);
+    const nowMins = hh * 60 + mm;
+
+    const endMatch = /^(\d{1,2}):(\d{2})/.exec(String(endTimeRaw || ''));
+    const endMins = endMatch ? parseInt(endMatch[1], 10) * 60 + parseInt(endMatch[2], 10) : 24 * 60;
+
+    for (let offset = 0; offset <= 7; offset++) {
+      const d = new Date(todayYmd + 'T00:00:00');
+      d.setDate(d.getDate() + offset);
+      const weekday = d.getDay() || 7;
+      if (weekday !== target) continue;
+      if (offset === 0 && nowMins >= endMins) continue;
+      return d.toLocaleDateString('en-CA');
+    }
+    return null;
+  }
+
+  // ── Load Data From PHP API ──────────────────────────────────────────────
   async function loadReservations() {
     if (!client || !state.user) return;
 
@@ -100,15 +128,27 @@
     renderTable();
 
     try {
-      // My reservations come from the PHP API (room and faculty names included)
-      const rows = await api.reservations.list({ mine: true });
+      const p = state.profile || {};
+      const canLoadClasses = !!(p.program_course && p.year_level && p.section);
+
+      const [resRows, clsRows] = await Promise.all([
+        api.reservations.list({ mine: true }),
+        canLoadClasses
+          ? api.schedules.list({
+              program_course: p.program_course,
+              year_level: p.year_level,
+              section: p.section
+            }).catch(() => [])
+          : Promise.resolve([])
+      ]);
 
       // Convert API rows into the shape the table already uses
-      state.reservations = (rows || []).map(r => {
+      state.reservations = (resRows || []).map(r => {
         const status = String(r.status || '').toLowerCase();
         return {
           id: formatRefId(r.reservation_id),
           dbId: r.reservation_id,
+          itemType: 'reservation',
           roomId: r.room_number || String(r.room_id),
           roomName: r.room_name || ('Room ' + (r.room_number || r.room_id)),
           date: r.reservation_date,
@@ -116,17 +156,43 @@
           end: formatTime(r.end_time),
           subject: r.subject,
           faculty: r.faculty_name || '',
-          // an admin booked this room for the student's class (read-only for the student)
           classBooking: r.class_booking === true,
           classLabel: r.class_booking === true ? classText(r.program_course, r.year_level, r.section) : '',
           status: status,
-          rejectionReason: r.admin_remarks || '',
+          rejectionReason: r.cancellation_remarks || r.admin_remarks || '',
           createdAt: r.created_at
+        };
+      });
+
+      state.classes = (clsRows || []).map(c => {
+        const nextDate = nextDateForClass(c.day_of_week, c.end_time);
+        const cancellations = Array.isArray(c.cancellations) ? c.cancellations : [];
+        const cancelHit = nextDate
+          ? cancellations.find(x => String(x.cancelled_date).slice(0, 10) === nextDate)
+          : null;
+
+        return {
+          id: 'SCH-' + String(c.schedule_id).padStart(4, '0'),
+          dbId: c.schedule_id,
+          itemType: 'class',
+          roomId: c.room_number || String(c.room_id),
+          roomName: c.room_name || ('Room ' + (c.room_number || c.room_id)),
+          day: c.day_of_week,
+          date: nextDate,
+          start: formatTime(c.start_time),
+          end: formatTime(c.end_time),
+          subject: [c.subject_code, c.subject_title].filter(Boolean).join(' - '),
+          faculty: c.faculty_name || '',
+          classLabel: c.course_section || classText(c.program_course, c.year_level, c.section),
+          status: cancelHit ? 'cancelled' : 'scheduled',
+          isCancelledNext: !!cancelHit,
+          rejectionReason: cancelHit ? (cancelHit.remarks || '') : ''
         };
       });
     } catch (err) {
       console.error('Failed to load reservations:', err);
       state.reservations = [];
+      state.classes = [];
       showToast('Could not load your reservations. Please refresh the page.');
     } finally {
       state.loading = false;
@@ -301,7 +367,11 @@
     const query = state.searchQuery.toLowerCase().trim();
     const filter = state.activeFilter;
 
-    const filtered = state.reservations.filter(r => {
+    const pool = filter === 'classes'
+      ? state.classes
+      : (filter === 'all' ? [...state.reservations, ...state.classes] : state.reservations);
+
+    const filtered = pool.filter(r => {
       const status = String(r.status).toLowerCase();
 
       // Status Filter
@@ -335,7 +405,11 @@
       const status = String(r.status).toLowerCase();
       let statusBadge = '';
 
-      if (status === 'approved') {
+      if (r.itemType === 'class' && status === 'scheduled') {
+        statusBadge = '<span class="px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1 bg-blue-50 text-blue-700 border border-blue-200"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Auto-Reserved Class</span>';
+      } else if (r.itemType === 'class' && status === 'cancelled') {
+        statusBadge = '<span class="status-badge-cancelled px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Session Cancelled</span>';
+      } else if (status === 'approved') {
         statusBadge = '<span class="status-badge-approved px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Approved</span>';
       } else if (status === 'pending') {
         statusBadge = '<span class="status-badge-pending px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span> Pending</span>';
@@ -346,6 +420,8 @@
       }
 
       const dateStr = r.date ? new Date(r.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Scheduled';
+      const canCancelReservation = r.itemType !== 'class' && (status === 'pending' || status === 'approved');
+      const canCancelClass = r.itemType === 'class' && !r.isCancelledNext && !!r.date;
 
       tr.innerHTML = `
         <td class="py-4 px-4 sm:px-6 font-extrabold text-[#880000]">${esc(r.id)}</td>
@@ -354,11 +430,12 @@
           <div class="text-[11px] text-gray-500">Room No.: ${esc(r.roomId)}</div>
         </td>
         <td class="py-4 px-4">
-          <div class="font-semibold text-gray-900">${esc(dateStr)}</div>
+          <div class="font-semibold text-gray-900">${r.itemType === 'class' ? esc('Weekly (' + r.day + ') • ' + dateStr) : esc(dateStr)}</div>
           <div class="text-[11px] text-gray-500 font-medium">${esc(r.start)} – ${esc(r.end)}</div>
         </td>
         <td class="py-4 px-4 max-w-xs">
           <div class="font-bold text-gray-900 truncate">${esc(r.subject || 'N/A')}</div>
+          ${r.itemType === 'class' ? `<div class="mt-0.5 inline-block text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">Scheduled Class${r.classLabel ? ' (' + esc(r.classLabel) + ')' : ''}</div>` : ''}
           ${r.classBooking ? `<div class="mt-0.5 inline-block text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">Booked for your class${r.classLabel ? ' (' + esc(r.classLabel) + ')' : ''} by Admin</div>` : ''}
         </td>
         <td class="py-4 px-4 font-medium text-gray-800">
@@ -369,8 +446,13 @@
           <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(r.id)}">
             Details
           </button>
-          ${status === 'pending' ? `
+          ${canCancelReservation ? `
             <button type="button" class="btn-cancel-req px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(r.id)}">
+              Cancel
+            </button>
+          ` : ''}
+          ${canCancelClass ? `
+            <button type="button" class="btn-cancel-class px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(r.id)}">
               Cancel
             </button>
           ` : ''}
@@ -389,11 +471,14 @@
     document.querySelectorAll('.btn-cancel-req').forEach(btn => {
       btn.addEventListener('click', () => cancelReservation(btn.dataset.id));
     });
+    document.querySelectorAll('.btn-cancel-class').forEach(btn => {
+      btn.addEventListener('click', () => cancelClassSession(btn.dataset.id));
+    });
   }
 
   // ── Open Details Modal ──────────────────────────────────────────────────
   function openDetailsModal(id) {
-    const r = state.reservations.find(item => String(item.id) === String(id));
+    const r = [...state.reservations, ...state.classes].find(item => String(item.id) === String(id));
     if (!r) return;
 
     const overlay = document.getElementById('detailsOverlay');
@@ -402,12 +487,13 @@
 
     if (!overlay || !body) return;
 
-    if (modalRef) modalRef.textContent = `Reservation Details — ${r.id}`;
+    if (modalRef) modalRef.textContent = `${r.itemType === 'class' ? 'Class Schedule' : 'Reservation'} Details — ${r.id}`;
 
     const dateStr = r.date ? new Date(r.date + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'Scheduled';
 
     const statusLower = String(r.status).toLowerCase();
-    const statusColor = statusLower === 'approved' ? 'text-emerald-700' : (statusLower === 'pending' ? 'text-amber-700' : 'text-rose-700');
+    const statusColor = statusLower === 'approved' ? 'text-emerald-700' : (statusLower === 'pending' ? 'text-amber-700' : (statusLower === 'scheduled' ? 'text-blue-700' : 'text-rose-700'));
+    const remarksLabel = statusLower === 'cancelled' ? 'Cancellation Remarks' : 'Admin Remarks';
 
     body.innerHTML = `
       <div class="p-3 bg-gray-50 rounded-[8px] border border-gray-200 space-y-1">
@@ -453,7 +539,7 @@
 
       ${r.rejectionReason ? `
         <div class="p-3 bg-rose-50 border border-rose-200 rounded-[8px] text-rose-800">
-          <p class="text-[10px] font-bold uppercase">Rejection Reason</p>
+          <p class="text-[10px] font-bold uppercase">${esc(remarksLabel)}</p>
           <p class="mt-0.5 font-medium">${esc(r.rejectionReason)}</p>
         </div>
       ` : ''}
@@ -467,24 +553,22 @@
     if (overlay) overlay.classList.add('hidden');
   }
 
-  // ── Cancel Pending Reservation (via database function) ──────────────────
+  // ── Cancel Reservation With Remarks ─────────────────────────────────────
   async function cancelReservation(id) {
     const r = state.reservations.find(item => String(item.id) === String(id));
     if (!r) return;
 
-    const ok = window.crsConfirm
-      ? await window.crsConfirm(`Are you sure you want to cancel reservation request ${r.id}?`, {
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(`Are you sure you want to cancel ${r.status === 'approved' ? 'approved ' : ''}reservation ${r.id}?`, {
           title: 'Cancel Reservation',
-          type: 'warning',
-          confirmText: 'Yes, Cancel Request',
-          cancelText: 'Keep Request',
-          danger: true
+          confirmText: 'Yes, Cancel Reservation',
+          cancelText: 'Keep Reservation'
         })
-      : confirm(`Are you sure you want to cancel reservation request ${r.id}?`);
-    if (!ok) return;
+      : (confirm(`Are you sure you want to cancel reservation ${r.id}?`) ? { remarks: '' } : null);
+    if (!promptRes) return;
 
     try {
-      await api.reservations.cancel(r.dbId);
+      await api.reservations.cancel(r.dbId, promptRes.remarks);
 
       showToast(`Reservation ${r.id} has been cancelled.`);
     } catch (err) {
@@ -493,6 +577,37 @@
     }
 
     // Reload so the list always matches the database
+    await loadReservations();
+  }
+
+  // ── Cancel Scheduled Class Session For Upcoming Date With Remarks ───────
+  async function cancelClassSession(id) {
+    const c = state.classes.find(item => String(item.id) === String(id));
+    if (!c || !c.date) return;
+
+    const dateLabel = new Date(c.date + 'T00:00:00').toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+    });
+
+    const promptRes = window.crsCancelPrompt(
+      `Cancel "${c.subject}" (${c.roomName}) for ${dateLabel}? Only this date will be released so other users can reserve it.`,
+      {
+        title: 'Cancel Scheduled Class Session',
+        confirmText: 'Yes, Cancel Session',
+        cancelText: 'Keep Session'
+      }
+    );
+    const result = await promptRes;
+    if (!result) return;
+
+    try {
+      await api.schedules.cancelSession(c.dbId, { date: c.date, remarks: result.remarks });
+      showToast(`Class session ${c.id} for ${dateLabel} has been cancelled.`);
+    } catch (err) {
+      console.error('Class session cancel failed:', err);
+      showToast(err.message || 'Could not cancel this class session.');
+    }
+
     await loadReservations();
   }
 

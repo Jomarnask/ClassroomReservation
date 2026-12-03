@@ -6,6 +6,9 @@ use App\Auth\AuthenticatedUser;
 use App\Database\Database;
 use App\Http\ApiException;
 use App\Repositories\FacultyScheduleRepository;
+use App\Repositories\ScheduleRepository;
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 use PDOException;
 use Throwable;
@@ -13,10 +16,14 @@ use Throwable;
 class FacultyScheduleService
 {
     private FacultyScheduleRepository $repository;
+    private ScheduleRepository $scheduleRepository;
 
-    public function __construct(?FacultyScheduleRepository $repository = null)
-    {
+    public function __construct(
+        ?FacultyScheduleRepository $repository = null,
+        ?ScheduleRepository $scheduleRepository = null
+    ) {
         $this->repository = $repository ?? new FacultyScheduleRepository();
+        $this->scheduleRepository = $scheduleRepository ?? new ScheduleRepository();
     }
 
     /**
@@ -37,8 +44,26 @@ class FacultyScheduleService
                 throw new ApiException('Active faculty access required.', 403);
             }
 
+            $classes = $this->repository->findClasses($pdo, $user->getId());
+            if (!empty($classes)) {
+                $tz = new DateTimeZone('Asia/Manila');
+                $today = new DateTimeImmutable('today', $tz);
+                $ids = array_map(fn (array $c) => (int) ($c['schedule_id'] ?? 0), $classes);
+                $grouped = $this->scheduleRepository->findUpcomingCancellations(
+                    $pdo,
+                    $ids,
+                    $today->format('Y-m-d'),
+                    $today->modify('+7 days')->format('Y-m-d')
+                );
+                $classes = array_map(function (array $c) use ($grouped) {
+                    $sid = (int) ($c['schedule_id'] ?? 0);
+                    $c['cancellations'] = $grouped[$sid] ?? [];
+                    return $c;
+                }, $classes);
+            }
+
             return [
-                'classes' => $this->repository->findClasses($pdo, $user->getId()),
+                'classes' => $classes,
                 'reservations' => $this->repository->findTaggedReservations($pdo),
             ];
         });
