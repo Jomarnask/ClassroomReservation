@@ -36,6 +36,8 @@ class ReservationRepository
             r.end_time,
             r.status,
             r.admin_remarks,
+            r.cancellation_remarks,
+            r.cancelled_by,
             r.responded_at,
             r.created_at
         FROM public.room_reservations r
@@ -170,10 +172,13 @@ class ReservationRepository
     }
 
     /** Calls the database function public.cancel_reservation(). */
-    public function cancel(PDO $pdo, int $reservationId): array
+    public function cancel(PDO $pdo, int $reservationId, ?string $remarks = null): array
     {
-        $stmt = $pdo->prepare('SELECT public.cancel_reservation(:id) AS result');
-        $stmt->execute(['id' => $reservationId]);
+        $stmt = $pdo->prepare('SELECT public.cancel_reservation(:id, :remarks) AS result');
+        $stmt->execute([
+            'id' => $reservationId,
+            'remarks' => $remarks,
+        ]);
 
         return json_decode((string) $stmt->fetchColumn(), true) ?: [];
     }

@@ -284,6 +284,58 @@ class ScheduleRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    /**
+     * Upcoming per-date cancellations grouped by schedule_id.
+     *
+     * @param int[] $scheduleIds
+     * @return array<int, array<int, array<string, mixed>>>
+     */
+    public function findUpcomingCancellations(PDO $pdo, array $scheduleIds, string $fromDate, string $toDate): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $scheduleIds), fn (int $id) => $id > 0)));
+        if (empty($ids)) {
+            return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare("
+            SELECT
+                c.cancellation_id,
+                c.schedule_id,
+                c.cancelled_date,
+                c.cancelled_by,
+                c.remarks,
+                c.created_at
+            FROM public.schedule_cancellations c
+            WHERE c.schedule_id IN ({$placeholders})
+              AND c.cancelled_date >= CAST(? AS date)
+              AND c.cancelled_date <= CAST(? AS date)
+            ORDER BY c.cancelled_date ASC
+        ");
+        $stmt->execute([...$ids, $fromDate, $toDate]);
+
+        $grouped = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $sid = (int) $row['schedule_id'];
+            $grouped[$sid][] = $row;
+        }
+
+        return $grouped;
+    }
+
+    /** Calls public.cancel_schedule_session(p_schedule_id, p_date, p_remarks). */
+    public function cancelSession(PDO $pdo, int $scheduleId, string $date, ?string $remarks = null): array
+    {
+        $stmt = $pdo->prepare('SELECT public.cancel_schedule_session(:id, CAST(:date AS date), :remarks) AS result');
+        $stmt->execute([
+            'id' => $scheduleId,
+            'date' => $date,
+            'remarks' => $remarks,
+        ]);
+
+        return json_decode((string) $stmt->fetchColumn(), true) ?: [];
+    }
+
     public function roomExists(PDO $pdo, int $roomId): bool
     {
         $stmt = $pdo->prepare('SELECT 1 FROM public.rooms WHERE room_id = :id LIMIT 1');

@@ -522,6 +522,7 @@
         const startMinutes = sqlTimeToMinutes(c.start_time);
         const endMinutes = sqlTimeToMinutes(c.end_time);
         return {
+          scheduleId: c.schedule_id,
           roomId: c.room_id,
           day: c.day_of_week,
           startMinutes,
@@ -533,7 +534,8 @@
           section: c.course_section || '',
           faculty: c.faculty_name || state.facultyMap[c.faculty_id] || '',
           facultyId: c.faculty_id || '',
-          isMyClass: c.is_my_class === true
+          isMyClass: c.is_my_class === true,
+          cancellations: Array.isArray(c.cancellations) ? c.cancellations : []
         };
       });
     } catch (err) {
@@ -1024,11 +1026,12 @@
         return;
       }
 
-      // 1. Regular class schedules (BLUE) from the Schedule Manager
+      // 1. Regular class schedules (BLUE) from the Schedule Manager (skip dates cancelled by student/faculty)
       const dayClasses = state.classSchedules.filter(c => {
         const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
         const matchDay = c.day && c.day.toLowerCase() === wd.dayName.toLowerCase();
-        return matchRoom && matchDay;
+        const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === wd.dateStr);
+        return matchRoom && matchDay && !isCancelled;
       }).map(c => ({ ...c, isClassSchedule: true }));
 
       // 2. Reservations from the database for this room and date
@@ -1095,9 +1098,8 @@
           `;
           card.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (item.isMyClass && state.canReserve) {
-              // Your own class: the reservation is approved automatically.
-              openReservationModal(item.start, item.end, wd.dateStr);
+            if (item.isMyClass) {
+              showToast(`[Auto-Reserved] ${item.subject} (${item.start} – ${item.end}) is already reserved for your section.`);
               return;
             }
             showToast(`[Scheduled Class] ${item.section}: ${item.subject} (${item.start} – ${item.end})`);
@@ -1305,6 +1307,7 @@
       .filter(c => c.isMyClass && c.facultyId
         && (String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number))
         && c.day && c.day.toLowerCase() === dayName.toLowerCase()
+        && !(c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateVal)
         && (c.startMinutes ?? timeToMinutes(c.start)) < eMins
         && (c.endMinutes ?? timeToMinutes(c.end)) > sMins)
       .sort((a, b) => (a.startMinutes ?? timeToMinutes(a.start)) - (b.startMinutes ?? timeToMinutes(b.start)));
@@ -1411,11 +1414,12 @@
       const dayIndex = dObj.getDay();
       const dayName = DAY_NAMES[dayIndex === 0 ? 6 : dayIndex - 1];
 
-      // 1. Regular class (BLUE) - empty until room_schedules exists
+      // 1. Regular class (BLUE) — any uncancelled scheduled class reserves the slot
       const classConflict = state.classSchedules.find(c => {
         const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
         const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-        if (!matchRoom || !matchDay) return false;
+        const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateVal);
+        if (!matchRoom || !matchDay || isCancelled) return false;
         const cStart = c.startMinutes ?? timeToMinutes(c.start);
         const cEnd = c.endMinutes ?? timeToMinutes(c.end);
         return cStart < eMins && cEnd > sMins;
@@ -1433,40 +1437,14 @@
       const myPending = overlapping.find(b => b.status === 'pending' && b.mine);
       const othersPending = overlapping.filter(b => b.status === 'pending' && !b.mine);
 
-      // Every class overlapping the chosen time must be the student's own class
-      const otherClass = state.classSchedules.find(c => {
-        const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
-        const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-        if (!matchRoom || !matchDay) return false;
-        const cStart = c.startMinutes ?? timeToMinutes(c.start);
-        const cEnd = c.endMinutes ?? timeToMinutes(c.end);
-        return cStart < eMins && cEnd > sMins && !c.isMyClass;
-      });
-
-      if (otherClass) {
+      if (classConflict) {
         type = 'bad';
-        msg = `Class Schedule Conflict: this slot belongs to ${otherClass.section || 'another class'} ("${otherClass.subject}", ${otherClass.start} – ${otherClass.end}). Only that class can reserve it.`;
-        isValid = false;
-      } else if (classConflict && !approved && !myPending) {
-        // Own class: approved automatically only when the whole time is inside the class time
-        const ownBlocks = state.classSchedules
-          .filter(c => {
-            const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
-            const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-            return matchRoom && matchDay && c.isMyClass;
-          })
-          .map(c => ({ s: c.startMinutes ?? timeToMinutes(c.start), e: c.endMinutes ?? timeToMinutes(c.end) }))
-          .sort((a, b) => a.s - b.s);
-
-        let coveredUntil = sMins;
-        ownBlocks.forEach(b => { if (b.s <= coveredUntil) coveredUntil = Math.max(coveredUntil, b.e); });
-
-        if (coveredUntil >= eMins) {
-          msg = `This time is inside your class schedule ("${classConflict.subject}"). Your reservation will be approved automatically, no Admin approval needed.`;
+        if (classConflict.isMyClass) {
+          msg = `Already Auto-Reserved: this slot is automatically reserved for your class schedule ("${classConflict.subject}", ${classConflict.start} – ${classConflict.end}). No manual reservation is needed.`;
         } else {
-          type = 'warn';
-          msg = 'Part of this time is outside your class schedule, so the Admin must approve it. Choose a time inside your class to be approved automatically.';
+          msg = `Class Schedule Conflict: this slot is reserved for ${classConflict.section || 'another class'} ("${classConflict.subject}", ${classConflict.start} – ${classConflict.end}).`;
         }
+        isValid = false;
       } else if (approved) {
         type = 'bad';
         msg = `This time overlaps an approved reservation (${approved.start} – ${approved.end}).`;

@@ -169,13 +169,15 @@ class ReservationController
         );
     }
 
-    /** PATCH /api/reservations/{reservationId}/cancel */
+    /** PATCH /api/reservations/{reservationId}/cancel  body: { "remarks"?: "..." } */
     public function cancel(Request $request, array $params): void
     {
         $user = $this->user($request);
         $id = $this->parseId($params['reservationId'] ?? null, 'reservation ID');
+        $body = $request->getBody();
+        $remarks = is_array($body) && array_key_exists('remarks', $body) ? (string) $body['remarks'] : null;
 
-        Response::success($this->service->cancel($user, $id), 'Reservation cancelled.');
+        Response::success($this->service->cancel($user, $id, $remarks), 'Reservation cancelled.');
     }
 
     /** GET /api/rooms/{roomId}/taken-slots?from=YYYY-MM-DD&to=YYYY-MM-DD */

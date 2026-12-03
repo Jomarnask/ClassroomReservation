@@ -32,6 +32,7 @@
     SCHEDULE_ADDED: 'Schedule Added',
     SCHEDULE_UPDATED: 'Schedule Updated',
     SCHEDULE_DELETED: 'Schedule Deleted',
+    SCHEDULE_SESSION_CANCELLED: 'Class Session Cancelled',
     PASSWORD_RESET: 'Password Reset'
   };
 

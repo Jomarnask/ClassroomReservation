@@ -149,6 +149,12 @@
       remove: function (id) {
         return request('/api/schedules/' + encodeURIComponent(id), { method: 'DELETE' });
       },
+      cancelSession: function (id, data) {
+        return request('/api/schedules/' + encodeURIComponent(id) + '/cancel-session', {
+          method: 'POST',
+          body: data || {},
+        });
+      },
     },
     // Admin only. Everything the admin dashboard shows, in one call:
     // { today, rooms, pending_users, pending_reservations, today_bookings, room_status, activity }
@@ -193,8 +199,11 @@
           body: { approve: approve, reason: reason || undefined },
         });
       },
-      cancel: function (id) {
-        return request('/api/reservations/' + encodeURIComponent(id) + '/cancel', { method: 'PATCH' });
+      cancel: function (id, remarks) {
+        return request('/api/reservations/' + encodeURIComponent(id) + '/cancel', {
+          method: 'PATCH',
+          body: remarks !== undefined && remarks !== null ? { remarks: remarks } : {},
+        });
       },
     },
   };
