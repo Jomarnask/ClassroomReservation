@@ -99,6 +99,11 @@ Set these in `backend/.env` locally and in the Render dashboard in production.
 | `DB_SSLMODE` | `require` | PostgreSQL SSL mode. |
 | `DB_PERSISTENT` | `true` | Reuse the database connection between requests. Set `false` to turn off. Not listed in `.env.example`. |
 | `AUTH_CACHE_TTL` | `60` | Seconds a verified token is remembered (never longer than the token's own expiry). Set `0` to turn off. Not listed in `.env.example`. |
+| `MAIL_ENABLED` | `false` | Set `true` to send transactional and daily digest emails via Brevo HTTPS API. |
+| `MAIL_API_KEY` | none | Brevo v3 REST API key (`xkeysib-...`). |
+| `MAIL_FROM_EMAIL` | none | Verified sender email address in Brevo. |
+| `MAIL_FROM_NAME` | `PUP CRS` | Display name for outgoing emails. |
+| `CRON_SECRET` | none | Shared secret required in `X-Cron-Secret` header for `POST /api/cron/*` endpoints. |
 
 ---
 
@@ -116,6 +121,13 @@ Run these in the Supabase **SQL Editor**, in this order:
 | 6 | `database/audit_logs.sql` | System audit logs table, triggers, and automated logging for reservations, users, and rooms. |
 | 7 | `database/notifications.sql` | In-app user notifications table and RLS policies. |
 | 8 | `database/admin_booking.sql` | Direct administrator booking functions (`admin_create_reservation`). |
+| 9 | `database/admin_booking_class.sql` | Assigns `program_course`, `year_level`, `section` to admin bookings and updates `get_faculty_schedule_reservations()`. |
+| 10 | `database/faculty_schedule_admin_booking.sql` | Adds `admin_booking` and `class_booking` flags to faculty schedule queries. |
+| 11 | `database/auto_cancel_pending.sql` | Automatically cancels undecided pending requests 1 hour before start time. |
+| 12 | `database/faculty_daily_email.sql` | Database functions and log table for the 4:00 AM PH daily faculty schedule digest. |
+| 13 | `database/reservation_email_changes.sql` | Fetches system-rejected/cancelled reservations for follow-up emails. |
+| 14 | `database/password_reset_audit.sql` | Adds `log_password_reset()` (`AUTH` / `PASSWORD_RESET`) for self-service password resets. |
+| 15 | `database/auto_reserved_schedules.sql` | Adds `schedule_cancellations`, makes weekly schedules auto-reserved, expands `cancel_reservation(p_id, p_remarks)` and adds `cancel_schedule_session(p_schedule_id, p_date, p_remarks)`. |
 
 Notes:
 
@@ -158,7 +170,7 @@ There is no delete endpoint on purpose. Deactivate a room with `is_active: false
 | `GET /api/reservations/{id}` | any active user | One reservation (404 if you cannot see it). |
 | `POST /api/reservations` | active student | Create a pending request. Body: `room_id`, `faculty_id`, `subject`, `reservation_date` (`YYYY-MM-DD`), `start_time`, `end_time` (`HH:MM`). |
 | `PATCH /api/reservations/{id}/decision` | admin | Body: `{ "approve": true }` or `{ "approve": false, "reason": "..." }`. Returns the reservation and the database result. |
-| `PATCH /api/reservations/{id}/cancel` | owner or admin | Cancels a pending or approved reservation. |
+| `PATCH /api/reservations/{id}/cancel` | owner, section student (class booking), tagged faculty, or admin | Cancels a pending or approved reservation. Optional body: `{ "remarks": "..." }`. |
 
 Each reservation includes the room number and name, the student's name, webmail, student number, course, year and section, the faculty name, the admin who responded, the subject, date, times, status, remarks and timestamps.
 
@@ -167,7 +179,7 @@ Each reservation includes the room number and name, the student's name, webmail,
 - Only an active student can book, and the room must exist and be active.
 - `faculty_id` must be an active faculty member.
 - The date cannot be in the past, times must be between 07:00 and 21:00, and the start must be before the end. For today, the start must be later than the current time.
-- It cannot overlap a weekly class schedule (`room_schedules`), an approved reservation, or your own pending request. Other students' pending requests are allowed.
+- Uncancelled weekly class schedules (`room_schedules`) are automatically reserved for their assigned section and professor and block overlapping manual requests; cancelled class dates (`schedule_cancellations`) open the slot for normal pending requests. It also cannot overlap an approved reservation or your own pending request. Other students' pending requests are allowed.
 
 ### Users (admin only)
 
@@ -194,14 +206,17 @@ Allowed changes: pending to active or rejected, active to inactive, rejected or 
 | `POST /api/schedules` | admin | Create a recurring weekly class schedule block in `room_schedules`. |
 | `PATCH /api/schedules/{id}` | admin | Update an existing class schedule. |
 | `DELETE /api/schedules/{id}` | admin | Delete a class schedule block. |
+| `POST /api/schedules/{id}/cancel-session` | section student, tagged faculty, or admin | Cancel a single upcoming occurrence of a recurring class. Optional body: `{ "date": "YYYY-MM-DD", "remarks": "..." }`. |
 
-### Admin & Audit Logs
+### Admin, Audit Logs & Cron
 
 | Method and path | Access | Description |
 |---|---|---|
 | `GET /api/admin/dashboard` | admin | Comprehensive dashboard metrics (today's counts, rooms, pending users, pending reservations, activity). |
 | `POST /api/admin/reservations` | admin | Direct admin booking for classrooms and facilities. |
-| `GET /api/audit-logs` | admin | Immutable system audit log entries with category filtering, search, and pagination. |
+| `GET /api/audit-logs` | admin | Immutable system audit log entries with category filtering (`RESERVATION`, `USER_APPROVAL`, `ROOM`, `SCHEDULE`, `AUTH`), search, and pagination. |
+| `POST /api/auth/password-reset-log` | any signed-in user | Records a self-service `PASSWORD_RESET` event under `AUTH` in `audit_logs`. |
+| `POST /api/cron/faculty-daily-schedule` | `X-Cron-Secret` | Sends the daily faculty schedule digest email (supports `date`, `dry_run`, `force`, and `to` overrides). |
 
 ### Notifications
 
@@ -228,8 +243,9 @@ Allowed changes: pending to active or rejected, active to inactive, rejected or 
 **Automated checks.**
 
 ```bash
-php tests/verify_foundation.php      # foundation check script
-vendor/bin/phpunit tests             # PHPUnit (currently RouterTest only)
+php tests/verify_foundation.php                                  # foundation check script
+vendor/bin/phpunit tests                                         # PHPUnit (29 tests across 7 suites)
+php bin/send_faculty_daily_schedule.php --to=you@gmail.com --date=2026-12-07   # test daily faculty email locally
 ```
 
 ---
@@ -268,6 +284,5 @@ Render's free tier puts services to sleep when idle, so the first request after 
 
 ## Remaining work
 
-- Email notifications for approved, declined, and cancelled requests
 - Profile update endpoint for students and faculty
-- Additional PHPUnit tests (booking rules, role checks, token handling), CI, and rate limiting
+- Additional integration tests, CI workflow, and rate limiting
