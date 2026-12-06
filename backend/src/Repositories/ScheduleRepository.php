@@ -86,7 +86,7 @@ class ScheduleRepository
         }
 
         if (isset($filters['program_course'])) {
-            $sql .= ' AND LOWER(s.program_course) = LOWER(:program_course)';
+            $sql .= ' AND public.program_key(s.program_course) = public.program_key(:program_course)';
             $params['program_course'] = $filters['program_course'];
         }
 

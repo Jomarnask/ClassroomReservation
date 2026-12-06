@@ -132,10 +132,23 @@ class EmailService
             "Here is your class summary for {$formattedDate} (ordered from earliest to latest):",
         ];
 
+        if (!empty($unreservedSchedules)) {
+            $htmlParts[] = $this->buildUnreservedSchedulesHtml($unreservedSchedules);
+            $textParts[] = '';
+            $textParts[] = '=== SCHEDULED CLASSES FOR TODAY (AUTO-RESERVED) ===';
+            foreach ($unreservedSchedules as $row) {
+                $time = $this->formatTimeRange($row['start_time'] ?? '', $row['end_time'] ?? '');
+                $room = $this->formatRoomLabel($row);
+                $section = $this->formatProgramSection($row);
+                $subject = $this->formatScheduleSubject($row);
+                $textParts[] = "- {$time} | {$room} | {$section} | {$subject} [Auto-Reserved]";
+            }
+        }
+
         if (!empty($reservedClasses)) {
             $htmlParts[] = $this->buildReservedClassesHtml($reservedClasses);
             $textParts[] = '';
-            $textParts[] = '=== RESERVED CLASSES FOR TODAY ===';
+            $textParts[] = '=== ADDITIONAL ROOM RESERVATIONS FOR TODAY ===';
             foreach ($reservedClasses as $row) {
                 $time = $this->formatTimeRange($row['start_time'] ?? '', $row['end_time'] ?? '');
                 $room = $this->formatRoomLabel($row);
@@ -143,19 +156,6 @@ class EmailService
                 $subject = trim((string) ($row['subject'] ?? '—'));
                 $status = strtoupper((string) ($row['status'] ?? 'approved'));
                 $textParts[] = "- {$time} | {$room} | {$section} | {$subject} [{$status}]";
-            }
-        }
-
-        if (!empty($unreservedSchedules)) {
-            $htmlParts[] = $this->buildUnreservedSchedulesHtml($unreservedSchedules);
-            $textParts[] = '';
-            $textParts[] = '=== CLASS SCHEDULES NOT YET RESERVED ===';
-            foreach ($unreservedSchedules as $row) {
-                $time = $this->formatTimeRange($row['start_time'] ?? '', $row['end_time'] ?? '');
-                $room = $this->formatRoomLabel($row);
-                $section = $this->formatProgramSection($row);
-                $subject = $this->formatScheduleSubject($row);
-                $textParts[] = "- {$time} | {$room} | {$section} | {$subject} [Not yet reserved]";
             }
         }
 
@@ -475,7 +475,7 @@ class EmailService
         }
 
         return $this->buildScheduleTableHtml(
-            'Reserved Classes for Today',
+            'Additional Room Reservations for Today',
             'Confirmed and pending room reservations tagging you for today.',
             ['Time', 'Room', 'Program / Section', 'Subject', 'Status'],
             $trs
@@ -484,6 +484,8 @@ class EmailService
 
     private function buildUnreservedSchedulesHtml(array $rows): string
     {
+        $badge = '<span style="display:inline-block;padding:2px 8px;border-radius:12px;background:#ECFDF5;color:#065F46;font-size:12px;font-weight:bold;">Auto-Reserved</span>';
+
         $trs = [];
         foreach ($rows as $row) {
             $time = htmlspecialchars($this->formatTimeRange($row['start_time'] ?? '', $row['end_time'] ?? ''), ENT_QUOTES, 'UTF-8');
@@ -496,13 +498,14 @@ class EmailService
                 . '<td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">' . $room . '</td>'
                 . '<td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">' . $section . '</td>'
                 . '<td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">' . $subject . '</td>'
+                . '<td style="padding:8px 10px;border-bottom:1px solid #e5e7eb;">' . $badge . '</td>'
                 . '</tr>';
         }
 
         return $this->buildScheduleTableHtml(
-            'Class Schedules Not Yet Reserved',
-            'Your regular weekly classes today that do not have a room reservation yet.',
-            ['Time', 'Room', 'Program / Section', 'Subject'],
+            'Scheduled Classes for Today (Auto-Reserved)',
+            'Your regular weekly classes automatically reserved for today.',
+            ['Time', 'Room', 'Program / Section', 'Subject', 'Status'],
             $trs
         );
     }

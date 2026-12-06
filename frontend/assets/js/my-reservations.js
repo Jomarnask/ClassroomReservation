@@ -218,7 +218,7 @@
 
         const { data: profile } = await client
           .from('users')
-          .select('user_id, full_name, role, account_status')
+          .select('user_id, full_name, role, account_status, program_course, year_level, section')
           .eq('user_id', session.user.id)
           .maybeSingle();
 

@@ -8,13 +8,15 @@ Static frontend for the PUP Canlalay Campus Classroom & Facility Reservation Sys
 |---|---|---|---|
 | `index.html` | everyone | Landing page with links to log in and sign up. | none |
 | `signup.html` | everyone | Create an account. Students use an `@iskolarngbayan.pup.edu.ph` webmail, faculty and admins an `@pup.edu.ph` webmail. | Supabase |
-| `login.html` | everyone | Sign in. Pending, declined and deactivated accounts get a clear message. | Supabase |
+| `login.html` | everyone | Sign in. Pending, declined and deactivated accounts get a clear message, with a link to Forgot Password. | Supabase |
+| `forgot-password.html` | everyone | Request an 8-digit password reset code via PUP Webmail with a 60s resend cooldown. | Supabase |
+| `reset-password.html` | everyone | Verify the 8-digit OTP code, set a new password, and record the `PASSWORD_RESET` audit log. | Supabase + PHP API |
 | `terms.html` | everyone | Terms of classroom governance. | none |
-| `dashboard.html` | all signed-in roles | Role-based home page. | Supabase |
+| `dashboard.html` | all signed-in roles | Role-based home page with quick cancellation (with remarks) for approved reservations and scheduled classes. | Supabase + PHP API |
 | `profile.html` | all signed-in roles | View and edit your profile details. | Supabase |
-| `browse-rooms.html` | all signed-in roles | Room directory and Today/Tomorrow timetable. Students can request a room and cancel their own request. | PHP API (rooms, reservations, taken slots); Supabase for the faculty dropdown and the faculty timetable view |
-| `my-reservations.html` | students | Own requests with tabs: All Requests, Pending, Approved, Rejected / Cancelled. Cancel a request. | PHP API |
-| `schedule.html` | faculty only (others are redirected) | Weekly view of your classes and the student requests that tag you. | PHP API (`/api/faculty/schedule`) |
+| `browse-rooms.html` | all signed-in roles | Room directory and Today/Tomorrow timetable. Scheduled classes are auto-reserved; Students and Faculty can cancel approved reservations and class sessions with remarks directly from timetable cards. | PHP API (rooms, reservations, schedules, taken slots); Supabase for the faculty dropdown and faculty timetable view |
+| `my-reservations.html` | students | Tabs: All, Scheduled Classes, Pending, Approved, Rejected / Cancelled. Cancel reservations or upcoming class sessions with remarks. | PHP API |
+| `schedule.html` | faculty only (others are redirected) | Weekly view of auto-reserved classes and tagged student requests, with cancel actions (with remarks) for approved reservations and class sessions. | PHP API (`/api/faculty/schedule`) |
 | `all-reservations.html` | admin | Pending, Approved, and Declined & Cancelled requests. Approve or decline with remarks. | PHP API |
 | `room-management.html` | admin | Edit a room's number, name, type and active status. | PHP API |
 | `user-approvals.html` | admin | Approve, reject, deactivate and reactivate accounts. | PHP API |
@@ -109,11 +111,11 @@ try {
 
 Available helpers:
 - `api.rooms` (`list`, `get`, `create`, `update`, `takenSlots`)
-- `api.reservations` (`list`, `get`, `create`, `decide`, `cancel`, `bookingWindow`, `createAdmin`)
-- `api.schedules` (`list`, `get`, `create`, `update`, `remove`)
+- `api.reservations` (`list`, `get`, `create`, `decide`, `cancel(id, remarks)`, `bookingWindow`, `createAdmin`)
+- `api.schedules` (`list`, `get`, `create`, `update`, `remove`, `cancelSession`)
 - `api.users` (`list`, `setStatus`)
 - `api.faculty` (`list`, `schedule`)
-- `api.auditLogs` (`list`)
+- `api.auditLogs` (`list`, `logPasswordReset`)
 - `api.notifications` (`list`, `markAllRead`, `markRead`)
 - `api.admin` (`dashboard`)
 - `api.request(path, options)` for generic HTTP requests
@@ -144,6 +146,13 @@ const ok = await crsConfirm('Are you sure you want to cancel this reservation re
   danger: true // styles confirm button with crimson red
 });
 if (!ok) return;
+// 3. Cancellation Prompt with Optional Remarks
+const res = await crsCancelPrompt('Cancel this approved reservation?', {
+  title: 'Cancel Reservation',
+  confirmText: 'Yes, Cancel',
+  cancelText: 'Keep'
+});
+if (!res) return; // res.remarks contains the entered text
 ```
 
 `crs-modal.js` also provides a safety net by redirecting native `window.alert` calls to `crsModal` and auto-loads through `api.js` if omitted.
