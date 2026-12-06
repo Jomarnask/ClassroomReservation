@@ -17,7 +17,7 @@ use PDO;
 class AuditLogService
 {
     /** Event categories the Audit Logs page can filter by. */
-    public const CATEGORIES = ['RESERVATION', 'USER_APPROVAL', 'ROOM', 'SCHEDULE'];
+    public const CATEGORIES = ['RESERVATION', 'USER_APPROVAL', 'ROOM', 'SCHEDULE', 'AUTH'];
 
     private AuditLogRepository $repository;
 
@@ -45,6 +45,14 @@ class AuditLogService
                 'matched' => $this->repository->countMatching($pdo, $filters),
                 'total' => $this->repository->countAll($pdo),
             ];
+        });
+    }
+
+    /** Records a self-service password reset completion for the authenticated user. */
+    public function recordPasswordReset(AuthenticatedUser $user): void
+    {
+        Database::runInUserContext($user, function (PDO $pdo): void {
+            $this->repository->recordPasswordReset($pdo);
         });
     }
 

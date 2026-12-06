@@ -113,6 +113,18 @@ class ScheduleController
         Response::success($this->service->delete($user, $id), 'Class schedule deleted.');
     }
 
+    /** POST /api/schedules/{scheduleId}/cancel-session  body: { "date"?: "YYYY-MM-DD", "remarks"?: "..." } */
+    public function cancelSession(Request $request, array $params): void
+    {
+        $user = $this->user($request);
+        $id = $this->parseId($params['scheduleId'] ?? null, 'schedule ID');
+
+        Response::success(
+            $this->service->cancelSession($user, $id, $request->getBody()),
+            'Class session cancelled.'
+        );
+    }
+
     private function user(Request $request): AuthenticatedUser
     {
         $user = $request->getUser();

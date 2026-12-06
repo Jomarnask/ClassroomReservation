@@ -88,6 +88,8 @@ $router->patch('/api/schedules/{scheduleId}', [ScheduleController::class, 'updat
 
 $router->delete('/api/schedules/{scheduleId}', [ScheduleController::class, 'destroy'], [$authMiddleware]);
 
+$router->post('/api/schedules/{scheduleId}/cancel-session', [ScheduleController::class, 'cancelSession'], [$authMiddleware]);
+
 // 9. Notification bell - each user reads only their own notifications (Protected)
 $router->get('/api/notifications', [NotificationController::class, 'index'], [$authMiddleware]);
 
@@ -97,6 +99,9 @@ $router->patch('/api/notifications/{notificationId}/read', [NotificationControll
 
 // 10. System audit trail - admin only, read-only (Protected)
 $router->get('/api/audit-logs', [AuditLogController::class, 'index'], [$authMiddleware]);
+
+// 10b. Self-service password reset audit event (Protected)
+$router->post('/api/auth/password-reset-log', [AuditLogController::class, 'logPasswordReset'], [$authMiddleware]);
 
 // 11. Scheduled cron jobs (Protected by X-Cron-Secret header)
 $router->post('/api/cron/faculty-daily-schedule', [CronController::class, 'sendFacultyDailySchedule']);

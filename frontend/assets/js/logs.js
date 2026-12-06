@@ -31,14 +31,17 @@
     ROOM_DELETED: 'Room Deleted',
     SCHEDULE_ADDED: 'Schedule Added',
     SCHEDULE_UPDATED: 'Schedule Updated',
-    SCHEDULE_DELETED: 'Schedule Deleted'
+    SCHEDULE_DELETED: 'Schedule Deleted',
+    SCHEDULE_SESSION_CANCELLED: 'Class Session Cancelled',
+    PASSWORD_RESET: 'Password Reset'
   };
 
   const CATEGORY_CHIP = {
     RESERVATION: 'bg-blue-50 text-blue-700 border-blue-200',
     USER_APPROVAL: 'bg-purple-50 text-purple-700 border-purple-200',
     ROOM: 'bg-gray-100 text-gray-700 border-gray-300',
-    SCHEDULE: 'bg-amber-50 text-amber-800 border-amber-200'
+    SCHEDULE: 'bg-amber-50 text-amber-800 border-amber-200',
+    AUTH: 'bg-emerald-50 text-emerald-700 border-emerald-200'
   };
 
   const RESULT_COLOR = {

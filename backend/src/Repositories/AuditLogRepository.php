@@ -11,6 +11,11 @@ use PDO;
  */
 class AuditLogRepository
 {
+    public function recordPasswordReset(PDO $pdo): void
+    {
+        $pdo->query('SELECT public.log_password_reset()');
+    }
+
     public function isActiveAdmin(PDO $pdo, string $userId): bool
     {
         $stmt = $pdo->prepare("

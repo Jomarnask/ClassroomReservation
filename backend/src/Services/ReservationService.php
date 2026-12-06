@@ -287,24 +287,30 @@ class ReservationService
         return $outcome;
     }
 
-    /** The owner (or an admin) cancels a pending or approved reservation. */
-    public function cancel(AuthenticatedUser $user, int $reservationId): array
+    /** The owner, matching-section student (class booking), tagged faculty, or admin cancels a pending or approved reservation. */
+    public function cancel(AuthenticatedUser $user, int $reservationId, ?string $remarks = null): array
     {
-        $actorIsAdmin = false;
+        $cleanRemarks = $remarks !== null ? trim($remarks) : '';
+        if (mb_strlen($cleanRemarks) > 500) {
+            throw new ApiException('Cancellation remarks must not exceed 500 characters.', 422);
+        }
+        $cleanRemarks = $cleanRemarks === '' ? null : $cleanRemarks;
 
-        $reservation = $this->run($user, function (PDO $pdo) use ($user, $reservationId, &$actorIsAdmin) {
+        $actorRole = '';
+
+        $reservation = $this->run($user, function (PDO $pdo) use ($user, $reservationId, $cleanRemarks, &$actorRole) {
             $this->assertActiveAccount($pdo, $user);
 
             $access = $this->repository->findUserAccess($pdo, $user->getId());
-            $actorIsAdmin = ($access['role'] ?? '') === 'admin';
+            $actorRole = (string) ($access['role'] ?? '');
 
-            $this->repository->cancel($pdo, $reservationId);
+            $this->repository->cancel($pdo, $reservationId, $cleanRemarks);
 
             return $this->repository->findById($pdo, $reservationId);
         });
 
-        // A student who cancels their own reservation does not need an email about it.
-        if ($actorIsAdmin) {
+        // Email the student when an admin or faculty cancels their reservation
+        if ($actorRole === 'admin' || $actorRole === 'faculty') {
             $this->emailCancellation($reservation, $user->getId());
         }
 
@@ -333,7 +339,7 @@ class ReservationService
         }
     }
 
-    /** Cancelled by an admin -> email the student whose reservation it was. */
+    /** Cancelled by an admin or faculty -> email the student whose reservation it was. */
     private function emailCancellation(?array $reservation, string $actorId): void
     {
         if (!$reservation
@@ -343,8 +349,10 @@ class ReservationService
             return;
         }
 
+        $reason = trim((string) ($reservation['cancellation_remarks'] ?? $reservation['admin_remarks'] ?? ''));
+
         try {
-            $this->mailer->sendReservationCancelled($reservation);
+            $this->mailer->sendReservationCancelled($reservation, $reason !== '' ? $reason : null);
         } catch (Throwable $e) {
             error_log('[Email] ' . $e->getMessage());
         }
