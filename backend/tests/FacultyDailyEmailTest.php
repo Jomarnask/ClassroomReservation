@@ -80,8 +80,9 @@ class FacultyDailyEmailTest extends TestCase
         $this->assertStringContainsString('Thursday, November 26, 2026', $sent[0]['subject']);
 
         $html = $sent[0]['htmlContent'];
-        $this->assertStringContainsString('Reserved Classes for Today', $html);
-        $this->assertStringContainsString('Class Schedules Not Yet Reserved', $html);
+        $this->assertStringContainsString('Scheduled Classes for Today (Auto-Reserved)', $html);
+        $this->assertStringContainsString('Additional Room Reservations for Today', $html);
+        $this->assertStringContainsString('Auto-Reserved', $html);
         $this->assertStringContainsString('7:30 AM - 9:30 AM', $html);
         $this->assertStringContainsString('201 — Computer Lab 1', $html);
         $this->assertStringContainsString('BSIT 3-2', $html);
@@ -116,8 +117,8 @@ class FacultyDailyEmailTest extends TestCase
         ]]));
 
         $this->assertCount(1, $sent);
-        $this->assertStringNotContainsString('Reserved Classes for Today', $sent[0]['htmlContent']);
-        $this->assertStringContainsString('Class Schedules Not Yet Reserved', $sent[0]['htmlContent']);
+        $this->assertStringNotContainsString('Additional Room Reservations for Today', $sent[0]['htmlContent']);
+        $this->assertStringContainsString('Scheduled Classes for Today (Auto-Reserved)', $sent[0]['htmlContent']);
     }
 
     public function testServiceGroupsByFacultySkipsAlreadySentAndSupportsDryRunAndForce(): void
