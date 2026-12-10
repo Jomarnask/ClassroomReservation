@@ -1,0 +1,50 @@
+name: Monthly Database Backup (pg_dump)
+
+on:
+  schedule:
+    # 18:00 UTC on the 1st = 02:00 AM Asia/Manila on the 2nd
+    - cron: '0 18 1 * *'
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+
+      - name: Run pg_dump export
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_DB_URL" ] || { echo "Missing SUPABASE_DB_URL"; exit 1; }
+          [ -n "$BACKUP_PASSPHRASE" ] || { echo "Missing BACKUP_PASSPHRASE"; exit 1; }
+
+          STAMP=$(date -u +%Y-%m-%d)
+          pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-privileges --file=public.sql
+          pg_dump "$SUPABASE_DB_URL" --schema=auth --data-only --no-owner --no-privileges --file=auth-data.sql
+
+          tail -n 5 public.sql | grep -q "dump complete"
+          tail -n 5 auth-data.sql | grep -q "dump complete"
+
+          BACKUP_FILE="pupcrs-backup-$STAMP.tar.gz.gpg"
+          tar czf - public.sql auth-data.sql \
+            | gpg --batch --yes --pinentry-mode loopback --symmetric \
+                  --cipher-algo AES256 --passphrase "$BACKUP_PASSPHRASE" \
+                  -o "$BACKUP_FILE"
+          rm -f public.sql auth-data.sql
+
+          echo "BACKUP_FILE=$BACKUP_FILE" >> "$GITHUB_ENV"
+
+      - name: Upload backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pupcrs-db-backup-${{ github.run_number }}
+          path: ${{ env.BACKUP_FILE }}
+          retention-days: 90
