@@ -120,6 +120,13 @@
     return null;
   }
 
+  // Soonest class first: compare the next date, then the start time.
+  // Classes with no next date (for example Sunday) go to the bottom.
+  function compareClassesSoonestFirst(a, b) {
+    const key = c => (c.date || '9999-12-31') + ' ' + String(c.startRaw || '').slice(0, 5);
+    return key(a).localeCompare(key(b)) || (a.dbId - b.dbId);
+  }
+
   // ── Load Data From PHP API ──────────────────────────────────────────────
   async function loadReservations() {
     if (!client || !state.user) return;
@@ -180,6 +187,7 @@
           day: c.day_of_week,
           date: nextDate,
           start: formatTime(c.start_time),
+          startRaw: c.start_time,
           end: formatTime(c.end_time),
           subject: [c.subject_code, c.subject_title].filter(Boolean).join(' - '),
           faculty: c.faculty_name || '',
@@ -189,6 +197,9 @@
           rejectionReason: cancelHit ? (cancelHit.remarks || '') : ''
         };
       });
+
+      // Show the soonest upcoming class on top
+      state.classes.sort(compareClassesSoonestFirst);
     } catch (err) {
       console.error('Failed to load reservations:', err);
       state.reservations = [];
