@@ -308,6 +308,125 @@
   crsModal.confirm = crsConfirm;
   window.crsConfirm = crsConfirm;
 
+  /**
+   * Show a styled CRS cancellation dialog with an optional remarks textarea.
+   * Resolves to { remarks } if confirmed, or null if dismissed.
+   */
+  function crsCancelPrompt(message, opts) {
+    const o = Object.assign({
+      type: 'warning',
+      title: 'Confirm Cancellation',
+      confirmText: 'Yes, Cancel',
+      cancelText: 'Keep',
+      remarksLabel: 'Cancellation Remarks (Optional)',
+      remarksPlaceholder: 'e.g. Faculty unavailable, class suspended, room no longer needed...'
+    }, opts);
+
+    const type = THEMES[o.type] ? o.type : 'warning';
+    const theme = THEMES[type];
+
+    return new Promise(function (resolve) {
+      const targetParent = document.body || document.documentElement;
+      const overlay = document.createElement('div');
+      overlay.className = 'crs-modal-overlay';
+      overlay.setAttribute('role', 'alertdialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('aria-label', o.title);
+
+      function escapeHtml(str) {
+        if (!str) return '';
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      overlay.innerHTML = `
+        <div class="crs-modal-panel">
+          <div class="crs-modal-header-strip"></div>
+          <div class="crs-modal-body">
+            <div class="crs-modal-icon-wrap ${theme.badgeClass}" style="color:${theme.iconColor}; background:${theme.iconBg}; border: 1.5px solid ${theme.iconBorder};">
+              ${ICONS[type]}
+            </div>
+            <div class="crs-modal-pup-tag">PUP CANLALAY CAMPUS CRS</div>
+            <h3 class="crs-modal-title">${escapeHtml(o.title)}</h3>
+            <p class="crs-modal-message">${escapeHtml(message)}</p>
+            <div style="width:100%; text-align:left; margin: 12px 0 16px;">
+              <label for="crsCancelRemarksInput" style="display:block; font-size:11px; font-weight:700; color:#374151; margin-bottom:6px;">
+                ${escapeHtml(o.remarksLabel)}
+              </label>
+              <textarea id="crsCancelRemarksInput" rows="3" maxlength="500"
+                placeholder="${escapeHtml(o.remarksPlaceholder)}"
+                style="width:100%; padding:8px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; color:#111827; resize:vertical; outline:none; font-family:inherit;"></textarea>
+            </div>
+            <div class="crs-modal-btn-group">
+              <button type="button" class="crs-modal-btn crs-modal-btn-secondary crs-modal-cancel-btn">
+                <span>${escapeHtml(o.cancelText)}</span>
+              </button>
+              <button type="button" class="crs-modal-btn crs-modal-btn-danger crs-modal-confirm-btn">
+                <span>${escapeHtml(o.confirmText)}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+
+      targetParent.appendChild(overlay);
+      requestAnimationFrame(function () {
+        overlay.classList.add('crs-modal-visible');
+      });
+
+      const remarksEl = overlay.querySelector('#crsCancelRemarksInput');
+      const confirmBtn = overlay.querySelector('.crs-modal-confirm-btn');
+      const cancelBtn = overlay.querySelector('.crs-modal-cancel-btn');
+
+      let closed = false;
+      function close(confirmed) {
+        if (closed) return;
+        closed = true;
+        const result = confirmed ? { remarks: (remarksEl ? remarksEl.value.trim() : '') } : null;
+
+        document.removeEventListener('keydown', keyHandler);
+        overlay.classList.remove('crs-modal-visible');
+
+        overlay.addEventListener('transitionend', function handler() {
+          overlay.removeEventListener('transitionend', handler);
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          resolve(result);
+        });
+
+        setTimeout(function () {
+          if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+          resolve(result);
+        }, 320);
+      }
+
+      function keyHandler(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          close(false);
+        }
+      }
+
+      if (confirmBtn) confirmBtn.addEventListener('click', function () { close(true); });
+      if (cancelBtn) cancelBtn.addEventListener('click', function () { close(false); });
+
+      setTimeout(function () {
+        try { if (remarksEl) remarksEl.focus(); } catch (_) {}
+      }, 50);
+
+      document.addEventListener('keydown', keyHandler);
+      overlay.addEventListener('click', function (e) {
+        if (e.target === overlay) close(false);
+      });
+    });
+  }
+
+  crsModal.cancelPrompt = crsCancelPrompt;
+  window.crsCancelPrompt = crsCancelPrompt;
+
   // ── Polyfill / Override window.alert as safety net ──
   const _nativeAlert = window.alert;
   window.crsModal = crsModal;

@@ -522,6 +522,7 @@
         const startMinutes = sqlTimeToMinutes(c.start_time);
         const endMinutes = sqlTimeToMinutes(c.end_time);
         return {
+          scheduleId: c.schedule_id,
           roomId: c.room_id,
           day: c.day_of_week,
           startMinutes,
@@ -533,7 +534,8 @@
           section: c.course_section || '',
           faculty: c.faculty_name || state.facultyMap[c.faculty_id] || '',
           facultyId: c.faculty_id || '',
-          isMyClass: c.is_my_class === true
+          isMyClass: c.is_my_class === true,
+          cancellations: Array.isArray(c.cancellations) ? c.cancellations : []
         };
       });
     } catch (err) {
@@ -575,6 +577,7 @@
             requester: r.student_name || 'Student',
             requesterSection: formatStudentSection(r),
             mine: false,
+            taggedToMe: true,
             detail: true
           };
         });
@@ -609,6 +612,7 @@
             requester: 'Student',
             requesterSection: '',
             mine: false,
+            taggedToMe: true,
             detail: true
           };
         });
@@ -642,6 +646,7 @@
         faculty: state.facultyMap[r.faculty_id] || 'Tagged faculty',
         requester: mine ? (state.profile?.full_name || 'You') : 'Student',
         mine,
+        classBooking: r.class_booking === true,
         detail: true
       };
     });
@@ -845,9 +850,18 @@
     const timeColor = isApproved ? 'text-[#b91c1c]' : 'text-[#d97706]';
     const badgeClass = isApproved ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800';
 
-    const cancelBtn = (item.mine && item.status === 'pending' && state.role === 'Student')
-      ? `<button type="button" data-cancel-id="${item.id}" class="mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel request</button>`
-      : '';
+    const canCancelPending = state.role === 'Student' && item.mine && item.status === 'pending';
+    const canCancelApproved = isApproved && (
+      (state.role === 'Student' && (item.mine || item.classBooking)) ||
+      (state.role === 'Faculty' && item.taggedToMe)
+    );
+
+    let cancelBtn = '';
+    if (canCancelPending) {
+      cancelBtn = `<button type="button" data-cancel-id="${item.id}" class="mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel request</button>`;
+    } else if (canCancelApproved) {
+      cancelBtn = `<button type="button" data-cancel-id="${item.id}" class="mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel</button>`;
+    }
 
     card.innerHTML = `
       <div class="card-top-bar"></div>
@@ -866,7 +880,11 @@
     if (cancel) {
       cancel.addEventListener('click', (e) => {
         e.stopPropagation();
-        cancelMyReservation(item.id);
+        if (canCancelApproved) {
+          cancelApprovedReservation(item);
+        } else {
+          cancelMyReservation(item.id);
+        }
       });
     }
 
@@ -875,7 +893,11 @@
       if (canRequestThisSlot) {
         // yellow slot of another student: still requestable
         openReservationModal(item.start, item.end, item.date);
-            } else if (item.detail) {
+      } else if (canCancelApproved) {
+        cancelApprovedReservation(item);
+      } else if (canCancelPending) {
+        cancelMyReservation(item.id);
+      } else if (item.detail) {
         const who = item.requesterSection ? ` • ${item.requester} (${item.requesterSection})` : '';
         showToast(`${item.subject} (${item.start} – ${item.end}) • ${badge}${who}`);
       } else {
@@ -1024,11 +1046,12 @@
         return;
       }
 
-      // 1. Regular class schedules (BLUE) from the Schedule Manager
+      // 1. Regular class schedules (BLUE) from the Schedule Manager (skip dates cancelled by student/faculty)
       const dayClasses = state.classSchedules.filter(c => {
         const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
         const matchDay = c.day && c.day.toLowerCase() === wd.dayName.toLowerCase();
-        return matchRoom && matchDay;
+        const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === wd.dateStr);
+        return matchRoom && matchDay && !isCancelled;
       }).map(c => ({ ...c, isClassSchedule: true }));
 
       // 2. Reservations from the database for this room and date
@@ -1077,7 +1100,9 @@
         let card;
 
         if (item.isClassSchedule) {
-          // BLUE: regular class (will be filled from room_schedules later)
+          const canCancelClass = (state.role === 'Student' && item.isMyClass)
+            || (state.role === 'Faculty' && item.facultyId && item.facultyId === state.user?.id);
+          // BLUE: regular class (auto-reserved)
           card = cardFrame('class-schedule', top, height);
           card.innerHTML = `
             <div class="card-top-bar"></div>
@@ -1086,18 +1111,29 @@
             <div class="card-meta">
               <div class="font-bold text-[#1e40af]">${esc(item.section || '')} ${item.code ? '• ' + esc(item.code) : ''}</div>
               <div class="text-gray-600 mt-0.5">Prof. ${esc(item.faculty || 'Unassigned')}</div>
-              <div class="mt-1">
+              <div class="mt-1 flex items-center justify-between gap-1 flex-wrap">
                 <span class="inline-block text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
                   Scheduled Class (Admin)
                 </span>
+                ${canCancelClass ? `<button type="button" data-cancel-class="${item.scheduleId}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel</button>` : ''}
               </div>
             </div>
           `;
+          const cancelClsBtn = card.querySelector('[data-cancel-class]');
+          if (cancelClsBtn) {
+            cancelClsBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              cancelClassSessionOnTimetable(item, wd.dateStr);
+            });
+          }
           card.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (item.isMyClass && state.canReserve) {
-              // Your own class: the reservation is approved automatically.
-              openReservationModal(item.start, item.end, wd.dateStr);
+            if (canCancelClass) {
+              cancelClassSessionOnTimetable(item, wd.dateStr);
+              return;
+            }
+            if (item.isMyClass) {
+              showToast(`[Auto-Reserved] ${item.subject} (${item.start} – ${item.end}) is already reserved for your section.`);
               return;
             }
             showToast(`[Scheduled Class] ${item.section}: ${item.subject} (${item.start} – ${item.end})`);
@@ -1305,6 +1341,7 @@
       .filter(c => c.isMyClass && c.facultyId
         && (String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number))
         && c.day && c.day.toLowerCase() === dayName.toLowerCase()
+        && !(c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateVal)
         && (c.startMinutes ?? timeToMinutes(c.start)) < eMins
         && (c.endMinutes ?? timeToMinutes(c.end)) > sMins)
       .sort((a, b) => (a.startMinutes ?? timeToMinutes(a.start)) - (b.startMinutes ?? timeToMinutes(b.start)));
@@ -1411,11 +1448,12 @@
       const dayIndex = dObj.getDay();
       const dayName = DAY_NAMES[dayIndex === 0 ? 6 : dayIndex - 1];
 
-      // 1. Regular class (BLUE) - empty until room_schedules exists
+      // 1. Regular class (BLUE) — any uncancelled scheduled class reserves the slot
       const classConflict = state.classSchedules.find(c => {
         const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
         const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-        if (!matchRoom || !matchDay) return false;
+        const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateVal);
+        if (!matchRoom || !matchDay || isCancelled) return false;
         const cStart = c.startMinutes ?? timeToMinutes(c.start);
         const cEnd = c.endMinutes ?? timeToMinutes(c.end);
         return cStart < eMins && cEnd > sMins;
@@ -1433,40 +1471,14 @@
       const myPending = overlapping.find(b => b.status === 'pending' && b.mine);
       const othersPending = overlapping.filter(b => b.status === 'pending' && !b.mine);
 
-      // Every class overlapping the chosen time must be the student's own class
-      const otherClass = state.classSchedules.find(c => {
-        const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
-        const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-        if (!matchRoom || !matchDay) return false;
-        const cStart = c.startMinutes ?? timeToMinutes(c.start);
-        const cEnd = c.endMinutes ?? timeToMinutes(c.end);
-        return cStart < eMins && cEnd > sMins && !c.isMyClass;
-      });
-
-      if (otherClass) {
+      if (classConflict) {
         type = 'bad';
-        msg = `Class Schedule Conflict: this slot belongs to ${otherClass.section || 'another class'} ("${otherClass.subject}", ${otherClass.start} – ${otherClass.end}). Only that class can reserve it.`;
-        isValid = false;
-      } else if (classConflict && !approved && !myPending) {
-        // Own class: approved automatically only when the whole time is inside the class time
-        const ownBlocks = state.classSchedules
-          .filter(c => {
-            const matchRoom = String(c.roomId) === String(r.id) || String(c.roomId) === String(r.number);
-            const matchDay = c.day && c.day.toLowerCase() === dayName.toLowerCase();
-            return matchRoom && matchDay && c.isMyClass;
-          })
-          .map(c => ({ s: c.startMinutes ?? timeToMinutes(c.start), e: c.endMinutes ?? timeToMinutes(c.end) }))
-          .sort((a, b) => a.s - b.s);
-
-        let coveredUntil = sMins;
-        ownBlocks.forEach(b => { if (b.s <= coveredUntil) coveredUntil = Math.max(coveredUntil, b.e); });
-
-        if (coveredUntil >= eMins) {
-          msg = `This time is inside your class schedule ("${classConflict.subject}"). Your reservation will be approved automatically, no Admin approval needed.`;
+        if (classConflict.isMyClass) {
+          msg = `Already Auto-Reserved: this slot is automatically reserved for your class schedule ("${classConflict.subject}", ${classConflict.start} – ${classConflict.end}). No manual reservation is needed.`;
         } else {
-          type = 'warn';
-          msg = 'Part of this time is outside your class schedule, so the Admin must approve it. Choose a time inside your class to be approved automatically.';
+          msg = `Class Schedule Conflict: this slot is reserved for ${classConflict.section || 'another class'} ("${classConflict.subject}", ${classConflict.start} – ${classConflict.end}).`;
         }
+        isValid = false;
       } else if (approved) {
         type = 'bad';
         msg = `This time overlaps an approved reservation (${approved.start} – ${approved.end}).`;
@@ -1576,6 +1588,61 @@
     await refreshReservations();
     renderWeeklyTimetable();
     showToast('Your pending request was cancelled.');
+  }
+
+  // ── Cancel approved reservation with optional remarks ───────────────────
+  async function cancelApprovedReservation(item) {
+    const label = `${item.subject || 'Reservation'} (${item.start} – ${item.end})`;
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(`Cancel approved reservation "${label}"?`, {
+          title: 'Cancel Approved Reservation',
+          confirmText: 'Yes, Cancel Reservation',
+          cancelText: 'Keep Reservation'
+        })
+      : (confirm(`Cancel approved reservation "${label}"?`) ? { remarks: '' } : null);
+    if (!promptRes) return;
+
+    try {
+      await api.reservations.cancel(item.id, promptRes.remarks);
+    } catch (error) {
+      console.error('Cancel failed:', error);
+      showToast(error.message || 'Could not cancel this reservation.');
+      return;
+    }
+
+    await refreshReservations();
+    renderWeeklyTimetable();
+    showToast('Approved reservation cancelled.');
+  }
+
+  // ── Cancel scheduled class session for specific timetable date ──────────
+  async function cancelClassSessionOnTimetable(item, dateStr) {
+    const dateLabel = new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+    });
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(
+          `Cancel "${item.subject}" (${item.start} – ${item.end}) for ${dateLabel}? Only this date will be freed for other reservations.`,
+          {
+            title: 'Cancel Scheduled Class Session',
+            confirmText: 'Yes, Cancel Session',
+            cancelText: 'Keep Session'
+          }
+        )
+      : (confirm(`Cancel "${item.subject}" for ${dateLabel}?`) ? { remarks: '' } : null);
+    if (!promptRes) return;
+
+    try {
+      await api.schedules.cancelSession(item.scheduleId, { date: dateStr, remarks: promptRes.remarks });
+    } catch (error) {
+      console.error('Class session cancel failed:', error);
+      showToast(error.message || 'Could not cancel this class session.');
+      return;
+    }
+
+    await refreshReservations();
+    renderWeeklyTimetable();
+    showToast(`Class session for ${dateLabel} cancelled. The slot is now open.`);
   }
 
   // ── Event Wireup ────────────────────────────────────────────────────────

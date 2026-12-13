@@ -103,24 +103,22 @@ copy config-template.js config.js     # macOS/Linux: cp config-template.js confi
 | Area | Page | What it does | Data goes through |
 |---|---|---|---|
 | Sign up | `signup.html` | Students register with an `@iskolarngbayan.pup.edu.ph` webmail, faculty and admins with an `@pup.edu.ph` webmail. A profile row is created automatically and the account waits for admin approval. | Supabase |
-| Sign in | `login.html` | Sign-in with account-status messages: awaiting approval, declined, or deactivated. | Supabase |
+| Sign in | `login.html` | Sign-in with account-status messages: awaiting approval, declined, or deactivated, plus a link to reset forgotten passwords. | Supabase |
+| Forgot / Reset password | `forgot-password.html`, `reset-password.html` | 8-digit OTP password recovery via Supabase Auth (custom Brevo SMTP), strength meter, and `AUTH` audit logging. | Supabase + PHP API |
 | Profile | `profile.html` | View and edit Student Number, Program/Course, Year Level and Section. | Supabase |
-| Dashboard | `dashboard.html` | Role-based home page for students, faculty and administrators. | Supabase |
-| Browse rooms | `browse-rooms.html` | Floor directory with search, a Today/Tomorrow timetable in 30-minute steps, and class schedules overlaid from `room_schedules`. | PHP API, plus Supabase for the faculty dropdown and the faculty timetable view |
-| Request a room | `browse-rooms.html` | Students submit a request (subject, tagged faculty, date, time) and can cancel it. The API enforces the booking rules. | PHP API |
-| My requests | `my-reservations.html` | Tabs: All Requests, Pending, Approved, Rejected / Cancelled, with admin remarks and a cancel action. | PHP API |
+| Dashboard | `dashboard.html` | Role-based home page for students, faculty and administrators, with quick cancellation (with remarks) for approved reservations and scheduled classes. | Supabase + PHP API |
+| Browse rooms | `browse-rooms.html` | Floor directory with search, Today/Tomorrow timetable in 30-minute steps, auto-reserved class schedules from `room_schedules`, and direct timetable cancellation (with remarks) for Students and Faculty. | PHP API, plus Supabase for the faculty dropdown and the faculty timetable view |
+| Request a room | `browse-rooms.html` | Students submit a request (subject, tagged faculty, date, time) for open slots (or cancelled class dates) and can cancel requests. | PHP API |
+| My requests & classes | `my-reservations.html` | Tabs: All, Scheduled Classes, Pending, Approved, Rejected / Cancelled, with remarks display and cancel actions (with remarks) for reservations and upcoming class sessions. | PHP API |
 | Review requests | `all-reservations.html` | Admins see Pending, Approved, and Declined & Cancelled requests, approve or decline with remarks, and competing pending requests for the same slot are declined automatically. | PHP API |
 | Room management | `room-management.html` | Admins edit a room's number, name, type and active status. Inactive rooms cannot be reserved. | PHP API |
 | User approvals | `user-approvals.html` | Admins approve, reject, deactivate and reactivate accounts. | PHP API |
-| Faculty schedule | `schedule.html` | Faculty-only weekly view of their own class schedules and the student requests that tag them. | PHP API |
-| Schedule manager | `schedule-manager.html` | Admins assign recurring weekly class schedules, approve or decline pending student reservation requests, monitor room utilization stats, and navigate schedules via a mobile-responsive Day-by-Day tab view and stacked cards. | PHP API (`room_schedules`, `room_reservations`) |
-| Audit logs | `logs.html` | Admins review immutable system audit logs with category filtering (Reservations, Approvals, Rooms, Schedules), search, and pagination. | PHP API (`audit_logs`) |
+| Faculty schedule | `schedule.html` | Faculty-only weekly view of their auto-reserved class schedules and tagged student requests, with cancel actions (with remarks) for approved reservations and class sessions. | PHP API |
+| Schedule manager | `schedule-manager.html` | Admins assign recurring weekly class schedules (automatically reserved for the assigned section and professor), monitor room utilization stats, and navigate schedules via a mobile-responsive Day-by-Day tab view and stacked cards. | PHP API (`room_schedules`, `room_reservations`) |
+| Audit logs | `logs.html` | Admins review immutable system audit logs with category filtering (Reservations, User Approval, Room Management, Schedule Management, Account & Security), search, and pagination. | PHP API (`audit_logs`) |
+| Email notifications | `EmailService.php`, `FacultyDailyEmailService.php` | Brevo HTTPS API emails for account approvals/rejections, reservation decisions/cancellations, and the 4:00 AM PH daily faculty class schedule digest. | PHP API + Supabase |
 
 Visibility rules in Browse Rooms: **students** see their own requests in detail and other students' requests only as busy time slots; **faculty** see only the requests that tag them, with the applicant's details; **administrators** see everything.
-
-### Not implemented yet
-
-- **Email notifications.**
 
 ---
 
@@ -134,11 +132,26 @@ All endpoints except `/api/health` need `Authorization: Bearer <Supabase access 
 | Admin | `GET /api/admin/dashboard`, `POST /api/admin/reservations`, `GET /api/booking-window` |
 | Rooms | `GET /api/rooms`, `GET /api/rooms/{id}`, `POST /api/rooms` (admin), `PATCH /api/rooms/{id}` (admin), `GET /api/rooms/{id}/taken-slots` |
 | Reservations | `GET /api/reservations`, `GET /api/reservations/{id}`, `POST /api/reservations` (student), `PATCH /api/reservations/{id}/decision` (admin), `PATCH /api/reservations/{id}/cancel` |
-| Schedules | `GET /api/schedules`, `POST /api/schedules` (admin), `GET /api/schedules/{id}`, `PATCH /api/schedules/{id}` (admin), `DELETE /api/schedules/{id}` (admin) |
+| Schedules | `GET /api/schedules`, `POST /api/schedules` (admin), `GET /api/schedules/{id}`, `PATCH /api/schedules/{id}` (admin), `DELETE /api/schedules/{id}` (admin), `POST /api/schedules/{id}/cancel-session` |
 | Users | `GET /api/users` (admin), `PATCH /api/users/{id}/status` (admin) |
 | Faculty | `GET /api/faculty/schedule` (faculty), `GET /api/faculty` (active faculty list) |
-| Audit Logs | `GET /api/audit-logs` (admin) |
-| Notifications | `GET /api/notifications`, `PATCH /api/notifications/read-all`, `PATCH /api/notifications/{id}/read` |
+| Audit Logs | `GET /api/audit-logs` (admin), `POST /api/auth/password-reset-log` |
+| Notifications & Cron | `GET /api/notifications`, `PATCH /api/notifications/read-all`, `PATCH /api/notifications/{id}/read`, `POST /api/cron/faculty-daily-schedule` (`X-Cron-Secret`) |
+
+---
+
+## Recent updates (December 2026)
+
+### 1. Auto-Reserved Class Schedules & Per-Date Cancellations
+- **Auto-Reserved Weekly Classes (`backend/database/auto_reserved_schedules.sql`):** Admin-created schedules in `room_schedules` automatically reserve their room, day, and time for the assigned section and professor—no manual student reservation is required.
+- **Cancel With Remarks (`crsCancelPrompt`):** Students and Faculty can cancel **approved reservations** and individual upcoming **scheduled class dates** (`POST /api/schedules/{id}/cancel-session`) with optional remarks from `dashboard.html`, `my-reservations.html`, `schedule.html`, and the `browse-rooms.html` timetable. Cancelling a class session frees only that date while keeping future weeks intact.
+- **Audit Logs & Notifications:** Added `SCHEDULE_SESSION_CANCELLED` (`SCHEDULE` category), actor/remarks details on `RESERVATION_CANCELLED`, and in-app/email notifications to affected students and faculty.
+
+### 2. Self-Service Forgot Password (`forgot-password.html`, `reset-password.html`)
+- **8-Digit OTP Recovery:** Uses Supabase Auth (`resetPasswordForEmail` + `verifyOtp` + `updateUser`) routed through Brevo SMTP to avoid link-rewriting issues, with a 60-second resend cooldown and `AUTH` / `PASSWORD_RESET` audit logging (`POST /api/auth/password-reset-log`).
+
+### 3. Transactional & Daily Faculty Schedule Emails
+- **Brevo HTTPS API (`EmailService.php`, `FacultyDailyEmailService.php`):** Sends account approval/rejection emails, reservation decision/cancellation emails, and the 4:00 AM PH daily faculty schedule digest (`Scheduled Classes for Today (Auto-Reserved)` + `Additional Room Reservations for Today`, skipping cancelled sessions).
 
 ---
 
@@ -178,8 +191,8 @@ All endpoints except `/api/health` need `Authorization: Bearer <Supabase access 
 - [x] UI/UX: Mobile-responsive layouts on Schedule Manager (Day-by-Day Tab Selector, responsive card stacks, mobile modals)
 - [x] UI/UX: Custom PUP-CRS branded modal and confirmation dialog system (`crsModal` / `crsConfirm`) replacing native browser `alert()` and `confirm()` dialogs across all pages
 - [x] Environment management: Multi-environment `.env` cascading loader (`.env.local`, `.env.testing`, `.env.production`) in backend bootstrap
-- [ ] Email notifications for approved, declined and cancelled requests
-- [ ] More PHPUnit tests (booking rules, role checks, token handling) and a GitHub Actions workflow
+- [x] Email notifications for approved, declined and cancelled requests, plus 4:00 AM PH daily faculty schedule digest
+- [x] Forgot Password (8-digit OTP) and auto-reserved class schedules with per-date cancellation & remarks
 - [ ] Additional UI/UX: dark mode, loading skeletons, keyboard accessibility
 
 ---

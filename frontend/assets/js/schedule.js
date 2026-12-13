@@ -77,6 +77,26 @@
     return new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
   }
 
+  const WEEKDAY_NUM = { monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, sunday: 7 };
+
+  function nextDateForClass(dayOfWeek, endTimeRaw) {
+    const target = WEEKDAY_NUM[String(dayOfWeek || '').toLowerCase()];
+    if (!target || target === 7) return null;
+
+    const now = getNowManila();
+    const endMins = endTimeRaw ? minutesOfDay(endTimeRaw) : 24 * 60;
+
+    for (let offset = 0; offset <= 7; offset++) {
+      const d = new Date(now.ymd + 'T00:00:00');
+      d.setDate(d.getDate() + offset);
+      const weekday = d.getDay() || 7;
+      if (weekday !== target) continue;
+      if (offset === 0 && now.minutes >= endMins) continue;
+      return d.toLocaleDateString('en-CA');
+    }
+    return null;
+  }
+
   // Today's weekday name in Manila time, e.g. "Friday"
   function getTodayDayName() {
     return new Date().toLocaleDateString('en-US', { weekday: 'long', timeZone: 'Asia/Manila' });
@@ -302,6 +322,11 @@
       // 1) Regular class schedules assigned to this faculty
       const classItems = (data.classes || []).map(c => {
         const roomNumber = c.room_number || String(c.room_id);
+        const nextDate = nextDateForClass(c.day_of_week, c.end_time);
+        const cancellations = Array.isArray(c.cancellations) ? c.cancellations : [];
+        const cancelHit = nextDate
+          ? cancellations.find(x => String(x.cancelled_date).slice(0, 10) === nextDate)
+          : null;
         return {
           id: 'SCH-' + String(c.schedule_id).padStart(4, '0'),
           dbId: c.schedule_id,
@@ -309,16 +334,18 @@
           roomId: roomNumber,
           roomName: c.room_name || ('Room ' + roomNumber),
           day: c.day_of_week,
+          nextDate,
+          isCancelledNext: !!cancelHit,
           dateStr: 'Weekly (' + c.day_of_week + ')',
-          dateLabel: 'Weekly (' + c.day_of_week + ')',
+          dateLabel: 'Weekly (' + c.day_of_week + ')' + (nextDate ? ' • ' + formatDateLabel(nextDate) : ''),
           start: formatTime(c.start_time),
           end: formatTime(c.end_time),
           subject: c.subject_code || c.subject_title,
           section: c.course_section || 'N/A',
           requesterName: 'Administration',
-          requesterDetails: 'Regular Class Schedule',
-          status: 'active',
-          remarks: ''
+          requesterDetails: 'Auto-Reserved Class Schedule',
+          status: cancelHit ? 'cancelled' : 'active',
+          remarks: cancelHit ? (cancelHit.remarks || '') : ''
         };
       });
 
@@ -383,6 +410,9 @@
     const base = 'px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1';
 
     if (s.itemType === 'class') {
+      if (s.isCancelledNext) {
+        return `<span class="bg-slate-100 text-slate-600 border border-slate-200 ${base}"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Session Cancelled</span>`;
+      }
       return `<span class="status-badge-class ${base}"><span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span> Class Schedule</span>`;
     }
     if (s.status === 'approved') {
@@ -445,6 +475,8 @@
     filtered.forEach(s => {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-gray-50/80 transition';
+      const canCancel = (s.itemType === 'reservation' && s.status === 'approved')
+        || (s.itemType === 'class' && !s.isCancelledNext && !!s.nextDate);
 
       tr.innerHTML = `
         <td class="py-4 px-4 sm:px-6 font-extrabold text-[#880000]">${esc(s.id)}</td>
@@ -465,10 +497,15 @@
           <div class="text-[11px] text-gray-500 font-medium">${esc(s.requesterDetails)}</div>
         </td>
         <td class="py-4 px-4">${buildStatusBadge(s)}</td>
-        <td class="py-4 px-4 sm:px-6 text-right whitespace-nowrap">
+        <td class="py-4 px-4 sm:px-6 text-right space-x-1 whitespace-nowrap">
           <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(s.id)}">
             Details
           </button>
+          ${canCancel ? `
+            <button type="button" class="btn-cancel-sched-item px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(s.id)}">
+              Cancel
+            </button>
+          ` : ''}
         </td>
       `;
 
@@ -478,6 +515,43 @@
     document.querySelectorAll('.btn-view-details').forEach(btn => {
       btn.addEventListener('click', () => openDetailsModal(btn.dataset.id));
     });
+    document.querySelectorAll('.btn-cancel-sched-item').forEach(btn => {
+      btn.addEventListener('click', () => cancelScheduleItem(btn.dataset.id));
+    });
+  }
+
+  async function cancelScheduleItem(id) {
+    const s = state.schedules.find(item => String(item.id) === String(id));
+    if (!s) return;
+
+    const isClass = s.itemType === 'class';
+    const targetDateLabel = isClass && s.nextDate ? formatDateLabel(s.nextDate) : s.dateLabel;
+    const promptMsg = isClass
+      ? `Cancel "${s.subject}" (${s.roomName}) for ${targetDateLabel}? Only this date will be freed for other users to reserve.`
+      : `Cancel approved reservation ${s.id} (${s.subject}) on ${s.dateLabel}?`;
+
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(promptMsg, {
+          title: isClass ? 'Cancel Scheduled Class Session' : 'Cancel Approved Reservation',
+          confirmText: 'Yes, Cancel',
+          cancelText: 'Keep'
+        })
+      : (confirm(promptMsg) ? { remarks: '' } : null);
+    if (!promptRes) return;
+
+    try {
+      if (isClass) {
+        await window.api.schedules.cancelSession(s.dbId, { date: s.nextDate, remarks: promptRes.remarks });
+        showToast(`Class session ${s.id} for ${targetDateLabel} has been cancelled.`);
+      } else {
+        await window.api.reservations.cancel(s.dbId, promptRes.remarks);
+        showToast(`Reservation ${s.id} has been cancelled.`);
+      }
+      await loadSchedule();
+    } catch (err) {
+      console.error('Cancel failed:', err);
+      showToast(err.message || 'Could not cancel this item.');
+    }
   }
 
   // ── Open Details Modal ──────────────────────────────────────────────────
@@ -541,7 +615,7 @@
 
       ${s.remarks ? `
         <div class="p-3 bg-rose-50 border border-rose-200 rounded-[8px] text-rose-800">
-          <p class="text-[10px] font-bold uppercase">Admin Remarks</p>
+          <p class="text-[10px] font-bold uppercase">${s.status === 'cancelled' ? 'Cancellation Remarks' : 'Admin Remarks'}</p>
           <p class="mt-0.5 font-medium">${esc(s.remarks)}</p>
         </div>
       ` : ''}

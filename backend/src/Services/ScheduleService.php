@@ -6,6 +6,8 @@ use App\Auth\AuthenticatedUser;
 use App\Database\Database;
 use App\Http\ApiException;
 use App\Repositories\ScheduleRepository;
+use DateTimeImmutable;
+use DateTimeZone;
 use PDO;
 use PDOException;
 use Throwable;
@@ -59,7 +61,7 @@ class ScheduleService
                 ], $rows);
             }
 
-            return $rows;
+            return $this->attachCancellations($pdo, $rows);
         });
     }
 
@@ -79,7 +81,9 @@ class ScheduleService
                 $row['is_my_class'] = $this->matchesClass($row, $me);
             }
 
-            return $row;
+            $rows = $this->attachCancellations($pdo, [$row]);
+
+            return $rows[0];
         });
     }
 
@@ -154,6 +158,81 @@ class ScheduleService
 
             return ['schedule_id' => $scheduleId, 'deleted' => true];
         });
+    }
+
+    /**
+     * Cancels a single upcoming occurrence of a recurring weekly schedule.
+     * Allowed for matching-section students, tagged faculty, and admins.
+     */
+    public function cancelSession(AuthenticatedUser $user, int $scheduleId, array $input): array
+    {
+        $rawRemarks = array_key_exists('remarks', $input) ? trim((string) $input['remarks']) : '';
+        if (mb_strlen($rawRemarks) > 500) {
+            throw new ApiException('Cancellation remarks must not exceed 500 characters.', 422);
+        }
+        $remarks = $rawRemarks === '' ? null : $rawRemarks;
+
+        $date = null;
+        if (!empty($input['date'])) {
+            $rawDate = trim((string) $input['date']);
+            $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $rawDate);
+            if (!$parsed || $parsed->format('Y-m-d') !== $rawDate) {
+                throw new ApiException('date must be in YYYY-MM-DD format.', 422);
+            }
+            $date = $rawDate;
+        }
+
+        return $this->run($user, function (PDO $pdo) use ($user, $scheduleId, $date, $remarks) {
+            $this->activeProfile($pdo, $user);
+
+            if ($date === null) {
+                $sched = $this->repository->findById($pdo, $scheduleId);
+                if (!$sched) {
+                    throw new ApiException('Schedule not found.', 404);
+                }
+                $date = $this->nextDateForDay((string) $sched['day_of_week']);
+            }
+
+            return $this->repository->cancelSession($pdo, $scheduleId, $date, $remarks);
+        });
+    }
+
+    /** Attaches upcoming 7-day per-date cancellations to each schedule row. */
+    private function attachCancellations(PDO $pdo, array $rows): array
+    {
+        if (empty($rows)) {
+            return $rows;
+        }
+
+        $tz = new DateTimeZone('Asia/Manila');
+        $today = new DateTimeImmutable('today', $tz);
+        $from = $today->format('Y-m-d');
+        $to = $today->modify('+7 days')->format('Y-m-d');
+
+        $ids = array_map(fn (array $r) => (int) ($r['schedule_id'] ?? 0), $rows);
+        $grouped = $this->repository->findUpcomingCancellations($pdo, $ids, $from, $to);
+
+        return array_map(function (array $row) use ($grouped) {
+            $sid = (int) ($row['schedule_id'] ?? 0);
+            $row['cancellations'] = $grouped[$sid] ?? [];
+            return $row;
+        }, $rows);
+    }
+
+    private function nextDateForDay(string $dayOfWeek): string
+    {
+        $tz = new DateTimeZone('Asia/Manila');
+        $today = new DateTimeImmutable('today', $tz);
+        $target = strtolower(trim($dayOfWeek));
+
+        for ($offset = 0; $offset <= 7; $offset++) {
+            $candidate = $today->modify("+{$offset} day");
+            if (strtolower($candidate->format('l')) === $target) {
+                return $candidate->format('Y-m-d');
+            }
+        }
+
+        throw new ApiException('Could not determine upcoming date for schedule day.', 422);
     }
 
     // ------------------------------------------------------------------
@@ -453,6 +532,25 @@ class ScheduleService
     private function translate(PDOException $e): Throwable
     {
         $state = (string) ($e->errorInfo[0] ?? $e->getCode());
+        $raw = (string) ($e->errorInfo[2] ?? $e->getMessage());
+
+        if ($state === 'P0001') {
+            $message = $raw;
+
+            if (preg_match('/ERROR:\s+(.+?)(?:\R\s*CONTEXT:|$)/s', $raw, $m)) {
+                $message = trim($m[1]);
+            }
+
+            if (preg_match('/unauthorized|only active|only admin/i', $message)) {
+                return new ApiException($message, 403);
+            }
+
+            if (preg_match('/not found/i', $message)) {
+                return new ApiException($message, 404);
+            }
+
+            return new ApiException($message, 409);
+        }
 
         if ($state === '23P01') {
             return new ApiException('This class overlaps another class scheduled in the same room.', 409);

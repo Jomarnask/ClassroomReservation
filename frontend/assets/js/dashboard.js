@@ -674,7 +674,12 @@
     const section = [p.program_course, p.year_level && p.section ? p.year_level + '-' + p.section : ''].filter(Boolean).join(' ');
 
     box.innerHTML = `<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">` + pick.items.map(r => {
-      const st = classState(r, now, pick.today);
+      const next = nextOccurrence(r, now);
+      const clsDate = next ? next.date : now.date;
+      const cancelHit = (r.cancellations || []).find(c => String(c.cancelled_date).slice(0, 10) === clsDate);
+      const st = cancelHit
+        ? { label: 'Cancelled', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+        : classState(r, now, pick.today);
       const title = [r.subject_title, r.subject_code ? '(' + r.subject_code + ')' : ''].filter(Boolean).join(' ');
 
       return `
@@ -690,11 +695,15 @@
             <p class="font-semibold text-gray-900 truncate">${esc(title || 'Class')}</p>
             <p class="text-[11px] text-gray-500">${r.faculty_name ? esc(r.faculty_name) + ' &bull; ' : ''}${esc(fmtRange(r.start_time, r.end_time))}</p>
           </div>
-          <div class="flex justify-between items-center pt-2 border-t border-gray-100 text-xs">
+          <div class="flex justify-between items-center pt-2 border-t border-gray-100 text-xs gap-2">
             <span class="text-[11px] text-gray-400 font-medium truncate">${esc(section)}</span>
-            <a href="browse-rooms.html" class="text-[#880000] hover:text-[#5c0000] font-bold text-xs inline-flex items-center gap-1 hover:underline shrink-0">
-              Reserve &rarr;
-            </a>
+            ${cancelHit
+              ? `<span class="text-[11px] font-semibold text-rose-600 shrink-0">Session Cancelled</span>`
+              : `<div class="flex items-center gap-2.5 shrink-0">
+                   <span class="text-[10px] font-bold text-emerald-700">Auto-Reserved</span>
+                   <button type="button" onclick="window.cancelClassSession(${Number(r.schedule_id)}, '${esc(clsDate)}', false)" class="text-red-600 hover:underline font-semibold">Cancel</button>
+                 </div>`
+            }
           </div>
         </div>`;
     }).join('') + `</div>` + (pick.total > pick.items.length
@@ -763,7 +772,7 @@
               <button type="button" onclick="window.viewDigitalPass('${esc(res.ref)}')" class="text-[#337ab7] hover:underline font-semibold flex items-center gap-1">
                 <span>View Digital Pass</span> &nearr;
               </button>
-              ${res.status === 'pending' ? `
+              ${(res.status === 'pending' || res.status === 'approved') ? `
                 <button type="button" onclick="window.cancelReservation(${Number(res.reservation_id)})" class="text-red-600 hover:underline font-semibold">
                   Cancel
                 </button>
@@ -995,7 +1004,10 @@
     }
 
     body.innerHTML = upcoming.map(({ c, next }) => {
-      const badge = classStatusBadge(next.status);
+      const cancelHit = (c.cancellations || []).find(x => String(x.cancelled_date).slice(0, 10) === next.date);
+      const badge = cancelHit
+        ? { label: 'Cancelled', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
+        : classStatusBadge(next.status);
       const dayName = String(c.day_of_week || '');
       return `
         <tr class="hover:bg-gray-50 transition">
@@ -1009,7 +1021,10 @@
             <p class="text-[11px] text-gray-500">${esc(dayLabel(next.date, now.date))}</p>
           </td>
           <td class="py-3 px-4">
-            <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-bold border ${badge.cls}">${badge.label}</span>
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-bold border ${badge.cls}">${badge.label}</span>
+              ${!cancelHit ? `<button type="button" onclick="window.cancelClassSession(${Number(c.schedule_id)}, '${esc(next.date)}', true)" class="text-[11px] font-semibold text-red-600 hover:underline">Cancel</button>` : ''}
+            </div>
           </td>
         </tr>`;
     }).join('');
@@ -1647,29 +1662,59 @@
     modal.classList.remove('hidden');
   };
 
-  // Student cancels one of their own pending reservations (PATCH /api/reservations/{id}/cancel)
+  // Student/Faculty cancels a pending or approved reservation with optional remarks
   window.cancelReservation = async function (id) {
     const res = State.studentReservations.find(r => r.reservation_id === id);
     const ref = res ? res.ref : 'this reservation';
 
-    const ok = window.crsConfirm
-      ? await window.crsConfirm(`Cancel reservation ${ref}?`, {
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(`Cancel reservation ${ref}?`, {
           title: 'Cancel Reservation',
-          type: 'warning',
           confirmText: 'Yes, Cancel',
-          cancelText: 'Keep',
-          danger: true
+          cancelText: 'Keep'
         })
-      : confirm(`Cancel reservation ${ref}?`);
-    if (!ok) return;
+      : (confirm(`Cancel reservation ${ref}?`) ? { remarks: '' } : null);
+    if (!promptRes) return;
 
     try {
-      await window.api.reservations.cancel(id);
+      await window.api.reservations.cancel(id, promptRes.remarks);
       window.showToast(`Reservation ${ref} cancelled`, 'info');
       await loadStudentDashboard();
     } catch (err) {
       console.error('Cancel failed:', err);
       window.showToast(err.message || 'Could not cancel the reservation.', 'warning');
+    }
+  };
+
+  // Student or Faculty cancels a single upcoming scheduled class session with optional remarks
+  window.cancelClassSession = async function (scheduleId, dateStr, isFaculty) {
+    const dateLabel = new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
+      weekday: 'short', month: 'short', day: 'numeric', year: 'numeric'
+    });
+
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt(
+          `Cancel this class session for ${dateLabel}? Only this date will be freed for other users to reserve.`,
+          {
+            title: 'Cancel Scheduled Class Session',
+            confirmText: 'Yes, Cancel Session',
+            cancelText: 'Keep Session'
+          }
+        )
+      : (confirm(`Cancel this class session for ${dateLabel}?`) ? { remarks: '' } : null);
+    if (!promptRes) return;
+
+    try {
+      await window.api.schedules.cancelSession(scheduleId, { date: dateStr, remarks: promptRes.remarks });
+      window.showToast(`Class session for ${dateLabel} cancelled`, 'info');
+      if (isFaculty) {
+        await loadFacultyDashboard();
+      } else {
+        await loadStudentDashboard();
+      }
+    } catch (err) {
+      console.error('Class session cancel failed:', err);
+      window.showToast(err.message || 'Could not cancel this class session.', 'warning');
     }
   };
 
