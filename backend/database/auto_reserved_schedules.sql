@@ -373,7 +373,8 @@ SET search_path = public
 AS $$
 DECLARE
     v_student RECORD;
-    v_actor RECORD;
+    v_actor_name TEXT := NULL;
+    v_actor_role TEXT := NULL;
     v_action TEXT;
     v_result TEXT;
     v_verb TEXT;
@@ -386,7 +387,7 @@ BEGIN
         FROM public.users WHERE user_id = NEW.student_id;
 
         IF NEW.cancelled_by IS NOT NULL THEN
-            SELECT full_name, role::TEXT AS role INTO v_actor
+            SELECT full_name, role::TEXT INTO v_actor_name, v_actor_role
             FROM public.users WHERE user_id = NEW.cancelled_by;
         END IF;
 
@@ -408,8 +409,8 @@ BEGIN
         PERFORM public.write_audit_log(
             'RESERVATION', v_action, public.room_label(NEW.room_id),
             CASE
-                WHEN NEW.status = 'cancelled' AND v_actor.full_name IS NOT NULL THEN
-                    v_actor.full_name || ' (' || v_actor.role || ') cancelled '
+                WHEN NEW.status = 'cancelled' AND v_actor_name IS NOT NULL THEN
+                    v_actor_name || ' (' || v_actor_role || ') cancelled '
                         || LOWER(OLD.status::TEXT) || ' reservation #' || NEW.reservation_id
                         || ' (' || NEW.subject || ') for '
                         || to_char(NEW.reservation_date, 'Mon DD, YYYY') || ', '
