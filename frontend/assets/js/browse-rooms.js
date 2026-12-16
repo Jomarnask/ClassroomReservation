@@ -1749,7 +1749,7 @@
       const earliest = currentMins + MIN_LEAD_MINUTES;
       msg = earliest >= 21 * 60
         ? 'Too late for today: reservations must be requested at least 2 hours before the start time.'
-        : 'Too soon: reservations must be requested at least 2 hours before the start time. Earliest start today is ' + minutesToTime(earliest) + '.';
+        : 'Too late: reservations must be requested at least 2 hours before the start time. Earliest start today is ' + minutesToTime(earliest) + '.';
       isValid = false;
     } else if (eMins <= sMins) {
       type = 'bad';
