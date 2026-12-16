@@ -340,7 +340,7 @@
           dateLabel: 'Weekly (' + c.day_of_week + ')' + (nextDate ? ' • ' + formatDateLabel(nextDate) : ''),
           start: formatTime(c.start_time),
           end: formatTime(c.end_time),
-          subject: c.subject_code || c.subject_title,
+          subject: c.subject_title || '',
           section: c.course_section || 'N/A',
           requesterName: 'Administration',
           requesterDetails: 'Auto-Reserved Class Schedule',
@@ -497,15 +497,17 @@
           <div class="text-[11px] text-gray-500 font-medium">${esc(s.requesterDetails)}</div>
         </td>
         <td class="py-4 px-4">${buildStatusBadge(s)}</td>
-        <td class="py-4 px-4 sm:px-6 text-right space-x-1 whitespace-nowrap">
+        <td class="py-4 px-4 sm:px-6 text-right">
+          <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(s.id)}">
             Details
           </button>
           ${canCancel ? `
-            <button type="button" class="btn-cancel-sched-item px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(s.id)}">
-              Cancel
+            <button type="button" class="btn-cancel-sched-item px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(s.id)}">
+              ${s.itemType === 'class' ? 'Cancel Class' : 'Cancel'}
             </button>
           ` : ''}
+          </div>
         </td>
       `;
 

@@ -170,6 +170,7 @@
     rooms: [],
     byId: {},
     selectedRoom: null,
+    editingReservationId: null,
     classSchedules: [],         // BLUE cards: will come from room_schedules later
     reservations: [],           // reservations of the selected room (today & tomorrow)
     facultyMap: {},             // faculty user_id -> full name
@@ -574,6 +575,7 @@
             status: r.status,
             subject: r.subject,
             faculty: state.facultyMap[r.faculty_id] || 'Tagged faculty',
+        facultyId: r.faculty_id || '',
             requester: r.student_name || 'Student',
             requesterSection: formatStudentSection(r),
             mine: false,
@@ -609,6 +611,7 @@
             status: r.status,
             subject: r.subject,
             faculty: state.facultyMap[r.faculty_id] || 'Tagged faculty',
+        facultyId: r.faculty_id || '',
             requester: 'Student',
             requesterSection: '',
             mine: false,
@@ -644,6 +647,7 @@
         status: r.status,
         subject: r.subject,
         faculty: state.facultyMap[r.faculty_id] || 'Tagged faculty',
+        facultyId: r.faculty_id || '',
         requester: mine ? (state.profile?.full_name || 'You') : 'Student',
         mine,
         classBooking: r.class_booking === true,
@@ -852,15 +856,17 @@
 
     const canCancelPending = state.role === 'Student' && item.mine && item.status === 'pending';
     const canCancelApproved = isApproved && (
-      (state.role === 'Student' && (item.mine || item.classBooking)) ||
+      (state.role === 'Student' && item.mine && !item.classBooking) ||
       (state.role === 'Faculty' && item.taggedToMe)
     );
+    const canEdit = state.role === 'Student' && item.mine && !item.classBooking && (item.status === 'pending' || isApproved);
 
-    let cancelBtn = '';
-    if (canCancelPending) {
-      cancelBtn = `<button type="button" data-cancel-id="${item.id}" class="mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel request</button>`;
-    } else if (canCancelApproved) {
-      cancelBtn = `<button type="button" data-cancel-id="${item.id}" class="mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel</button>`;
+    let actionBtns = '';
+    if (canEdit || canCancelPending || canCancelApproved) {
+      actionBtns = '<div class="mt-1 flex items-center gap-1 flex-wrap">' +
+        (canEdit ? `<button type="button" data-edit-id="${item.id}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-blue-300 text-blue-700 hover:bg-blue-50">Edit</button>` : '') +
+        ((canCancelPending || canCancelApproved) ? `<button type="button" data-cancel-id="${item.id}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel</button>` : '') +
+        '</div>';
     }
 
     card.innerHTML = `
@@ -872,9 +878,17 @@
         <div class="mt-1">
           <span class="inline-block text-[9.5px] font-bold px-1.5 py-0.5 rounded ${badgeClass}">${esc(badge)}</span>
         </div>
-        ${cancelBtn}
+        ${actionBtns}
       </div>
     `;
+
+    const editBtn = card.querySelector('[data-edit-id]');
+    if (editBtn) {
+      editBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openEditReservationModal(item);
+      });
+    }
 
     const cancel = card.querySelector('[data-cancel-id]');
     if (cancel) {
@@ -890,19 +904,16 @@
 
     card.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (canRequestThisSlot) {
-        // yellow slot of another student: still requestable
-        openReservationModal(item.start, item.end, item.date);
-      } else if (canCancelApproved) {
-        cancelApprovedReservation(item);
-      } else if (canCancelPending) {
-        cancelMyReservation(item.id);
-      } else if (item.detail) {
-        const who = item.requesterSection ? ` • ${item.requester} (${item.requesterSection})` : '';
-        showToast(`${item.subject} (${item.start} – ${item.end}) • ${badge}${who}`);
-      } else {
-        showToast(`${title}: ${item.start} – ${item.end}`);
-      }
+      openSlotDetailsModal(item, {
+        isClass: false,
+        dateStr: item.date,
+        badgeText: badge,
+        titleText: title,
+        canRequestThisSlot,
+        canEdit,
+        canCancelPending,
+        canCancelApproved
+      });
     });
 
     return card;
@@ -960,14 +971,11 @@
     const floorBadge = document.getElementById('ttFloorBadge');
     if (floorBadge) floorBadge.textContent = floorData.name;
 
-    const typeBadge = document.getElementById('ttTypeBadge');
-    if (typeBadge) typeBadge.textContent = roomTypeLabel(r.roomType);
-
     const statusBadge = document.getElementById('ttStatusBadge');
     if (statusBadge) {
       if (r.active) {
         statusBadge.className = 'text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded border border-emerald-200 flex items-center gap-1.5';
-        statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Active (Open for Reservations)';
+        statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Active';
       } else {
         statusBadge.className = 'text-[10px] font-bold text-rose-800 bg-rose-50 px-2.5 py-0.5 rounded border border-rose-200 flex items-center gap-1.5';
         statusBadge.innerHTML = '<span class="w-2 h-2 rounded-full bg-rose-500"></span> Inactive';
@@ -986,7 +994,7 @@
 
     const metaEl = document.getElementById('ttRoomMeta');
     if (metaEl) {
-      metaEl.textContent = `${floorData.name} (${floorData.sub}) • ${roomTypeLabel(r.roomType)}`;
+      metaEl.textContent = `${floorData.name} (${floorData.sub})`;
     }
 
     const activeDays = getTodayAndTomorrowDates();
@@ -1100,8 +1108,7 @@
         let card;
 
         if (item.isClassSchedule) {
-          const canCancelClass = (state.role === 'Student' && item.isMyClass)
-            || (state.role === 'Faculty' && item.facultyId && item.facultyId === state.user?.id);
+          const canCancelClass = state.role === 'Faculty' && item.facultyId && item.facultyId === state.user?.id;
           // BLUE: regular class (auto-reserved)
           card = cardFrame('class-schedule', top, height);
           card.innerHTML = `
@@ -1109,13 +1116,13 @@
             <div class="card-title text-[#1d4ed8]">${esc(item.subject)}</div>
             <div class="card-time text-[#2563eb]">${esc(item.start)} – ${esc(item.end)}</div>
             <div class="card-meta">
-              <div class="font-bold text-[#1e40af]">${esc(item.section || '')} ${item.code ? '• ' + esc(item.code) : ''}</div>
+              <div class="font-bold text-[#1e40af]">${esc(item.section || '')}</div>
               <div class="text-gray-600 mt-0.5">Prof. ${esc(item.faculty || 'Unassigned')}</div>
               <div class="mt-1 flex items-center justify-between gap-1 flex-wrap">
                 <span class="inline-block text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
                   Scheduled Class (Admin)
                 </span>
-                ${canCancelClass ? `<button type="button" data-cancel-class="${item.scheduleId}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel</button>` : ''}
+                ${canCancelClass ? `<button type="button" data-cancel-class="${item.scheduleId}" class="text-[10px] font-bold px-2 py-0.5 rounded bg-white border border-red-300 text-red-700 hover:bg-red-50">Cancel Class</button>` : ''}
               </div>
             </div>
           `;
@@ -1128,15 +1135,13 @@
           }
           card.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (canCancelClass) {
-              cancelClassSessionOnTimetable(item, wd.dateStr);
-              return;
-            }
-            if (item.isMyClass) {
-              showToast(`[Auto-Reserved] ${item.subject} (${item.start} – ${item.end}) is already reserved for your section.`);
-              return;
-            }
-            showToast(`[Scheduled Class] ${item.section}: ${item.subject} (${item.start} – ${item.end})`);
+            openSlotDetailsModal(item, {
+              isClass: true,
+              dateStr: wd.dateStr,
+              badgeText: 'Scheduled Class (Admin)',
+              titleText: item.subject || 'Scheduled Class',
+              canCancelClass
+            });
           });
         } else {
           card = buildReservationCard(item, top, height, wd);
@@ -1257,8 +1262,13 @@
     const overlay = document.getElementById('reservationOverlay');
     if (!overlay) return;
 
+    state.editingReservationId = null;
+
     const modalTitle = document.getElementById('modalTitle');
     if (modalTitle) modalTitle.textContent = `Reserve a Time - ${displayName(r)}`;
+
+    const confirmBtn = document.getElementById('btnConfirmReservation');
+    if (confirmBtn) confirmBtn.textContent = '➤ Confirm & Submit Reservation';
 
     const roomNameEl = document.getElementById('modalRoomName');
     if (roomNameEl) roomNameEl.textContent = displayName(r);
@@ -1317,11 +1327,68 @@
     const overlay = document.getElementById('reservationOverlay');
     if (!overlay) return;
     overlay.hidden = true;
+    state.editingReservationId = null;
 
     const ttOverlay = document.getElementById('timetableOverlay');
     if (ttOverlay && ttOverlay.classList.contains('hidden')) {
       document.body.style.overflow = '';
     }
+  }
+
+  function openEditReservationModal(item) {
+    if (!item || !state.canReserve) return;
+    const r = state.selectedRoom;
+    if (!r) return;
+
+    const overlay = document.getElementById('reservationOverlay');
+    if (!overlay) return;
+
+    state.editingReservationId = item.id;
+
+    const modalTitle = document.getElementById('modalTitle');
+    if (modalTitle) modalTitle.textContent = `Edit Reservation - ${displayName(r)}`;
+
+    const confirmBtn = document.getElementById('btnConfirmReservation');
+    if (confirmBtn) confirmBtn.textContent = '➤ Save Reservation Changes';
+
+    const roomNameEl = document.getElementById('modalRoomName');
+    if (roomNameEl) roomNameEl.textContent = displayName(r);
+
+    const roomFloorEl = document.getElementById('modalRoomFloor');
+    if (roomFloorEl) roomFloorEl.textContent = `${floorMeta(r.floor).name} • ${roomTypeLabel(r.roomType)}`;
+
+    const dates = getTodayAndTomorrowDates();
+    const dateInput = document.getElementById('resDate');
+    if (dateInput) {
+      dateInput.min = dates[0].dateStr;
+      dateInput.max = dates[1].dateStr;
+      dateInput.value = item.date;
+    }
+
+    const startSel = document.getElementById('resStart');
+    const endSel = document.getElementById('resEnd');
+    if (startSel && [...startSel.options].some(o => o.value === item.start)) {
+      startSel.value = item.start;
+    }
+    if (endSel && [...endSel.options].some(o => o.value === item.end)) {
+      endSel.value = item.end;
+    }
+
+    const subjInput = document.getElementById('resSubject');
+    if (subjInput) subjInput.value = item.subject || '';
+
+    facultyLock.manualValue = item.facultyId || '';
+    syncFacultyField(null);
+    const facultySel = document.getElementById('resFaculty');
+    if (facultySel && item.facultyId && [...facultySel.options].some(o => o.value === item.facultyId)) {
+      facultySel.value = item.facultyId;
+    }
+
+    validateReservationForm();
+
+    overlay.hidden = false;
+    document.body.style.overflow = 'hidden';
+    if (subjInput) subjInput.focus();
   }
 
   // ── Class teacher (assigned by the Admin) ───────────────────────────────
@@ -1464,7 +1531,8 @@
         String(b.roomId) === String(r.id) &&
         b.date === dateVal &&
         b.startMinutes < eMins &&
-        b.endMinutes > sMins
+        b.endMinutes > sMins &&
+        (!state.editingReservationId || String(b.id) !== String(state.editingReservationId))
       );
 
       const approved = overlapping.find(b => b.status === 'approved');
@@ -1533,16 +1601,20 @@
     validateReservationForm();
 
     let error = null;
-    let created = null;
+    let saved = null;
+    const isEdit = !!state.editingReservationId;
+    const payload = {
+      room_id: r.id,
+      faculty_id: facultyVal,
+      subject: subjectVal.slice(0, 150),
+      reservation_date: dateVal,
+      start_time: toSqlTime(startVal),
+      end_time: toSqlTime(endVal)
+    };
     try {
-      created = await api.reservations.create({
-        room_id: r.id,
-        faculty_id: facultyVal,
-        subject: subjectVal.slice(0, 150),
-        reservation_date: dateVal,
-        start_time: toSqlTime(startVal),
-        end_time: toSqlTime(endVal)
-      });
+      saved = isEdit
+        ? await api.reservations.update(state.editingReservationId, payload)
+        : await api.reservations.create(payload);
     } catch (err) {
       error = err;
     }
@@ -1559,26 +1631,30 @@
     await refreshReservations();
     renderWeeklyTimetable();
     closeReservationModal();
-    showToast(created && created.status === 'approved'
-      ? 'Reservation approved automatically: the slot belongs to your class schedule.'
-      : 'Reservation request submitted! It is now Pending until the Admin decides.');
+    if (isEdit) {
+      showToast(saved && saved.status === 'approved'
+        ? 'Reservation updated and approved automatically for your class schedule.'
+        : 'Reservation updated! Your rescheduled request is now Pending.');
+    } else {
+      showToast(saved && saved.status === 'approved'
+        ? 'Reservation approved automatically: the slot belongs to your class schedule.'
+        : 'Reservation request submitted! It is now Pending until the Admin decides.');
+    }
   }
 
   // ── Cancel my own pending request ───────────────────────────────────────
   async function cancelMyReservation(id) {
-    const ok = window.crsConfirm
-      ? await window.crsConfirm('Cancel this pending reservation request?', {
+    const promptRes = window.crsCancelPrompt
+      ? await window.crsCancelPrompt('Cancel this pending reservation request?', {
           title: 'Cancel Reservation',
-          type: 'warning',
           confirmText: 'Yes, Cancel Request',
-          cancelText: 'Keep Request',
-          danger: true
+          cancelText: 'Keep Request'
         })
-      : confirm('Cancel this pending reservation request?');
-    if (!ok) return;
+      : null;
+    if (!promptRes) return;
 
     try {
-      await api.reservations.cancel(id);
+      await api.reservations.cancel(id, promptRes.remarks);
     } catch (error) {
       console.error('Cancel failed:', error);
       showToast(error.message || 'Could not cancel the request.');
@@ -1645,6 +1721,134 @@
     showToast(`Class session for ${dateLabel} cancelled. The slot is now open.`);
   }
 
+  // ── Slot / Class Details Modal ──────────────────────────────────────────
+  function closeSlotDetailsModal() {
+    const overlay = document.getElementById('slotDetailsOverlay');
+    if (!overlay) return;
+    overlay.classList.add('hidden');
+    overlay.classList.remove('flex');
+  }
+
+  function openSlotDetailsModal(item, opts = {}) {
+    const overlay = document.getElementById('slotDetailsOverlay');
+    const kindEl = document.getElementById('slotDetailsKind');
+    const titleEl = document.getElementById('slotDetailsTitle');
+    const bodyEl = document.getElementById('slotDetailsBody');
+    const footerEl = document.getElementById('slotDetailsFooter');
+    if (!overlay || !bodyEl || !footerEl) return;
+
+    const r = state.selectedRoom;
+    const roomLabel = r ? displayName(r) : 'Room';
+    const dateStr = opts.dateStr || item.date || '';
+    const dateLabel = dateStr
+      ? new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+      : (item.day || 'Scheduled');
+
+    if (kindEl) kindEl.textContent = opts.isClass ? 'Scheduled Class' : (opts.badgeText || 'Reservation Details');
+    if (titleEl) titleEl.textContent = opts.titleText || item.subject || 'Details';
+
+    const rows = [
+      { label: 'Room / Facility', value: roomLabel },
+      { label: 'Date & Time', value: `${dateLabel} • ${item.start} – ${item.end}` },
+      { label: 'Status', value: opts.badgeText || (item.status ? String(item.status).toUpperCase() : 'Scheduled') }
+    ];
+
+    if (opts.isClass) {
+      rows.push({ label: 'Section / Class', value: item.section || 'N/A' });
+      rows.push({ label: 'Assigned Faculty', value: item.faculty ? `Prof. ${item.faculty}` : 'Unassigned' });
+    } else if (item.detail) {
+      rows.push({ label: 'Tagged Faculty', value: item.faculty ? `Prof. ${item.faculty}` : 'Unassigned' });
+      const reqText = item.requesterSection
+        ? `${item.requester || 'Student'} (${item.requesterSection})`
+        : (item.requester || 'Student');
+      rows.push({ label: 'Requested By', value: reqText });
+    }
+
+    bodyEl.innerHTML = `
+      <div class="p-3 bg-gray-50 rounded-[8px] border border-gray-200">
+        <p class="text-[10px] font-bold uppercase text-gray-500">${opts.isClass ? 'Subject Title' : 'Purpose / Subject'}</p>
+        <p class="font-bold text-gray-900 mt-0.5 break-words">${esc(opts.titleText || item.subject || 'N/A')}</p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ${rows.map(row => `
+          <div class="p-3 bg-gray-50 rounded-[8px] border border-gray-200">
+            <p class="text-[10px] font-bold uppercase text-gray-500">${esc(row.label)}</p>
+            <p class="font-bold text-gray-800 mt-0.5 break-words">${esc(row.value)}</p>
+          </div>
+        `).join('')}
+      </div>
+      ${opts.canRequestThisSlot ? `
+        <div class="p-3 bg-amber-50 border border-amber-200 rounded-[8px] text-amber-900 font-medium">
+          Another student has a pending request for this slot. You may still request this time; the Admin approves only one request.
+        </div>
+      ` : ''}
+    `;
+
+    footerEl.innerHTML = '';
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'w-full sm:w-auto px-4 py-2 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-[4px] transition text-center';
+    closeBtn.textContent = 'Close';
+    closeBtn.addEventListener('click', closeSlotDetailsModal);
+    footerEl.appendChild(closeBtn);
+
+    if (opts.canRequestThisSlot) {
+      const reqBtn = document.createElement('button');
+      reqBtn.type = 'button';
+      reqBtn.className = 'w-full sm:w-auto px-4 py-2 text-xs font-bold bg-[#880000] hover:bg-[#5c0000] text-white rounded-[4px] shadow transition text-center';
+      reqBtn.textContent = 'Request This Time';
+      reqBtn.addEventListener('click', () => {
+        closeSlotDetailsModal();
+        openReservationModal(item.start, item.end, item.date);
+      });
+      footerEl.appendChild(reqBtn);
+    }
+
+    if (opts.canEdit) {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'w-full sm:w-auto px-4 py-2 text-xs font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-[4px] transition text-center';
+      editBtn.textContent = 'Edit Reservation';
+      editBtn.addEventListener('click', () => {
+        closeSlotDetailsModal();
+        openEditReservationModal(item);
+      });
+      footerEl.appendChild(editBtn);
+    }
+
+    if (opts.canCancelPending || opts.canCancelApproved) {
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'w-full sm:w-auto px-4 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[4px] transition text-center';
+      cancelBtn.textContent = 'Cancel Reservation';
+      cancelBtn.addEventListener('click', () => {
+        closeSlotDetailsModal();
+        if (opts.canCancelApproved) {
+          cancelApprovedReservation(item);
+        } else {
+          cancelMyReservation(item.id);
+        }
+      });
+      footerEl.appendChild(cancelBtn);
+    }
+
+    if (opts.canCancelClass) {
+      const cancelClsBtn = document.createElement('button');
+      cancelClsBtn.type = 'button';
+      cancelClsBtn.className = 'w-full sm:w-auto px-4 py-2 text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[4px] transition text-center';
+      cancelClsBtn.textContent = 'Cancel Class';
+      cancelClsBtn.addEventListener('click', () => {
+        closeSlotDetailsModal();
+        cancelClassSessionOnTimetable(item, dateStr);
+      });
+      footerEl.appendChild(cancelClsBtn);
+    }
+
+    overlay.classList.remove('hidden');
+    overlay.classList.add('flex');
+  }
+
   // ── Event Wireup ────────────────────────────────────────────────────────
   function wireEvents() {
     const floorFilter = document.getElementById('floorFilter');
@@ -1703,9 +1907,22 @@
       });
     }
 
+    const btnCloseSlotDetails = document.getElementById('btnCloseSlotDetails');
+    const btnDismissSlotDetails = document.getElementById('btnDismissSlotDetails');
+    const slotDetailsOverlay = document.getElementById('slotDetailsOverlay');
+    if (btnCloseSlotDetails) btnCloseSlotDetails.addEventListener('click', closeSlotDetailsModal);
+    if (btnDismissSlotDetails) btnDismissSlotDetails.addEventListener('click', closeSlotDetailsModal);
+    if (slotDetailsOverlay) {
+      slotDetailsOverlay.addEventListener('mousedown', (e) => {
+        if (e.target === slotDetailsOverlay) closeSlotDetailsModal();
+      });
+    }
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (resOverlay && !resOverlay.hidden) {
+        if (slotDetailsOverlay && !slotDetailsOverlay.classList.contains('hidden')) {
+          closeSlotDetailsModal();
+        } else if (resOverlay && !resOverlay.hidden) {
           closeReservationModal();
         } else if (ttOverlay && !ttOverlay.classList.contains('hidden')) {
           closeTimetablePanel();

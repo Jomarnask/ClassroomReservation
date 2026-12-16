@@ -192,6 +192,12 @@
       get: function (id) { return request('/api/reservations/' + encodeURIComponent(id)); },
       // data: { room_id, faculty_id, subject, reservation_date, start_time, end_time }
       create: function (data) { return request('/api/reservations', { method: 'POST', body: data }); },
+      update: function (id, data) {
+        return request('/api/reservations/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          body: data,
+        });
+      },
       // Admin only: approve = true | false, reason optional
       decide: function (id, approve, reason) {
         return request('/api/reservations/' + encodeURIComponent(id) + '/decision', {

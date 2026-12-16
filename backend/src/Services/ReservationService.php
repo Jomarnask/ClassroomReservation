@@ -132,6 +132,65 @@ class ReservationService
         });
     }
 
+    /**
+     * Allows an active student to edit/reschedule their own pending or approved
+     * reservation (non-class-booking) by cancelling the old request and creating
+     * the updated one atomically inside the same transaction.
+     */
+    public function update(AuthenticatedUser $user, int $reservationId, array $input): array
+    {
+        $data = $this->validateCreate($input);
+
+        return $this->run($user, function (PDO $pdo) use ($user, $reservationId, $data) {
+            $access = $this->repository->findUserAccess($pdo, $user->getId());
+
+            if (!$access
+                || $access['role'] !== 'student'
+                || $access['account_status'] !== 'active') {
+                throw new ApiException('Only active students can edit reservations.', 403);
+            }
+
+            $existing = $this->repository->findById($pdo, $reservationId);
+
+            if (!$existing) {
+                throw new ApiException('Reservation not found.', 404);
+            }
+
+            if ((string) ($existing['student_id'] ?? '') !== $user->getId() || !empty($existing['class_booking'])) {
+                throw new ApiException('You can only edit your own reservations.', 403);
+            }
+
+            $status = strtolower((string) ($existing['status'] ?? ''));
+            if (!in_array($status, ['pending', 'approved'], true)) {
+                throw new ApiException('Only pending or approved reservations can be edited.', 409);
+            }
+
+            $room = $this->repository->findRoomState($pdo, $data['room_id']);
+
+            if (!$room) {
+                throw new ApiException('Room not found.', 404);
+            }
+
+            if (!$room['is_active']) {
+                throw new ApiException('This room is not available for reservations.', 409);
+            }
+
+            if (!$this->repository->isActiveFaculty($pdo, $data['faculty_id'])) {
+                throw new ApiException('The selected faculty member is not available.', 422);
+            }
+
+            // Cancel the previous reservation first inside this transaction so
+            // rescheduling into an overlapping time slot doesn't self-conflict.
+            $this->repository->cancel($pdo, $reservationId, 'Rescheduled by student.');
+
+            $this->assertNoConflicts($pdo, $user, $data);
+
+            $outcome = $this->repository->createStudentReservation($pdo, $data);
+
+            return $this->repository->findById($pdo, (int) $outcome['reservation_id']);
+        });
+    }
+
     /** Active faculty members (for the "tag a faculty" dropdown). */
     public function activeFaculty(AuthenticatedUser $user): array
     {
@@ -291,10 +350,12 @@ class ReservationService
     public function cancel(AuthenticatedUser $user, int $reservationId, ?string $remarks = null): array
     {
         $cleanRemarks = $remarks !== null ? trim($remarks) : '';
+        if ($cleanRemarks === '') {
+            throw new ApiException('Cancellation remarks are required.', 422);
+        }
         if (mb_strlen($cleanRemarks) > 500) {
             throw new ApiException('Cancellation remarks must not exceed 500 characters.', 422);
         }
-        $cleanRemarks = $cleanRemarks === '' ? null : $cleanRemarks;
 
         $actorRole = '';
 

@@ -58,6 +58,8 @@ $router->post('/api/reservations', [ReservationController::class, 'store'], [$au
 
 $router->get('/api/reservations/{reservationId}', [ReservationController::class, 'show'], [$authMiddleware]);
 
+$router->patch('/api/reservations/{reservationId}', [ReservationController::class, 'update'], [$authMiddleware]);
+
 $router->patch('/api/reservations/{reservationId}/decision', [ReservationController::class, 'decide'], [$authMiddleware]);
 
 $router->patch('/api/reservations/{reservationId}/cancel', [ReservationController::class, 'cancel'], [$authMiddleware]);

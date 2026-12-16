@@ -296,17 +296,9 @@ BEGIN
         RAISE EXCEPTION 'Schedule not found.';
     END IF;
 
-    IF v_me.role = 'student' AND v_sched.program_course IS NOT NULL THEN
-        v_is_section_student :=
-            public.program_key(v_sched.program_course) = public.program_key(v_me.program_course)
-            AND v_sched.year_level = v_me.year_level
-            AND v_sched.section = v_me.section;
-    END IF;
-
     IF v_me.role <> 'admin'
-       AND NOT (v_me.role = 'faculty' AND v_sched.faculty_id = v_uid)
-       AND NOT v_is_section_student THEN
-        RAISE EXCEPTION 'Unauthorized: You cannot cancel this class session.';
+       AND NOT (v_me.role = 'faculty' AND v_sched.faculty_id = v_uid) THEN
+        RAISE EXCEPTION 'Unauthorized: Only faculty or administrators can cancel this class session.';
     END IF;
 
     IF p_date IS NULL OR p_date < v_today THEN
@@ -373,7 +365,8 @@ SET search_path = public
 AS $$
 DECLARE
     v_student RECORD;
-    v_actor RECORD;
+    v_actor_name TEXT := NULL;
+    v_actor_role TEXT := NULL;
     v_action TEXT;
     v_result TEXT;
     v_verb TEXT;
@@ -386,7 +379,7 @@ BEGIN
         FROM public.users WHERE user_id = NEW.student_id;
 
         IF NEW.cancelled_by IS NOT NULL THEN
-            SELECT full_name, role::TEXT AS role INTO v_actor
+            SELECT full_name, role::TEXT INTO v_actor_name, v_actor_role
             FROM public.users WHERE user_id = NEW.cancelled_by;
         END IF;
 
@@ -408,8 +401,8 @@ BEGIN
         PERFORM public.write_audit_log(
             'RESERVATION', v_action, public.room_label(NEW.room_id),
             CASE
-                WHEN NEW.status = 'cancelled' AND v_actor.full_name IS NOT NULL THEN
-                    v_actor.full_name || ' (' || v_actor.role || ') cancelled '
+                WHEN NEW.status = 'cancelled' AND v_actor_name IS NOT NULL THEN
+                    v_actor_name || ' (' || v_actor_role || ') cancelled '
                         || LOWER(OLD.status::TEXT) || ' reservation #' || NEW.reservation_id
                         || ' (' || NEW.subject || ') for '
                         || to_char(NEW.reservation_date, 'Mon DD, YYYY') || ', '

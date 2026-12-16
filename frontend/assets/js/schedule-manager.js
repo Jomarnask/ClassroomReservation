@@ -694,7 +694,6 @@
       <div class="card-title">${esc(cls.label)}: ${esc(cls.subject)}</div>
       <div class="card-time">${esc(cls.start)} – ${esc(cls.end)}</div>
       ${height > 75 ? `<div class="card-meta">Prof. ${esc(cls.faculty || 'Unassigned')}</div>` : ''}
-      ${height > 110 && cls.code ? `<div class="card-meta text-[9px] font-semibold text-blue-900">${esc(cls.code)}</div>` : ''}
     `;
 
     card.addEventListener('click', () => openScheduleModalForEdit(cls));
@@ -794,7 +793,6 @@
         </td>
         <td class="py-3 px-3" data-label="Subject / Course">
           <div class="font-bold text-gray-900">${esc(cls.subject)}</div>
-          ${cls.code ? `<div class="text-[10px] text-gray-500 font-mono">${esc(cls.code)}</div>` : ''}
         </td>
         <td class="py-3 px-3 font-semibold text-gray-800" data-label="Day of Week">${esc(cls.day)}</td>
         <td class="py-3 px-3 font-medium text-gray-700 whitespace-nowrap" data-label="Time Period">${esc(cls.start)} – ${esc(cls.end)}</td>
@@ -1011,7 +1009,6 @@
     setValue('schedDay', cls.day);
     setValue('schedStart', cls.start);
     setValue('schedEnd', cls.end);
-    setValue('schedCode', cls.code);
     setValue('schedSubject', cls.subject);
     setValue('schedFaculty', cls.facultyId);
 
@@ -1136,7 +1133,7 @@ async function saveSchedule(editId, payload) {
       start_time: toApiTime(document.getElementById('schedStart')?.value),
       end_time: toApiTime(document.getElementById('schedEnd')?.value),
       subject_title: subject,
-      subject_code: document.getElementById('schedCode')?.value.trim() || null,
+      subject_code: null,
       program_course: document.getElementById('schedProgram')?.value,
       year_level: Number(document.getElementById('schedYear')?.value),
       section: Number(document.getElementById('schedSection')?.value),
