@@ -274,8 +274,8 @@ window.supabaseClient = client;
                 '<select id="admResSection" required aria-label="Section" class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs bg-white font-medium focus:outline-none focus:border-[#880000]"></select>' +
               '</div>' +
               '<p class="text-[11px] text-gray-500 mt-1">The students of this class can see the reservation on their dashboard and are notified.</p></div>' +
-            '<div><label for="admResSubject" class="block font-bold text-gray-700 mb-1">Subject Code &amp; Reservation Purpose *</label>' +
-              '<input type="text" id="admResSubject" required placeholder="e.g. CS314 - OS Laboratory / Department Meeting" class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs bg-white font-medium focus:outline-none focus:border-[#880000]" /></div>' +
+            '<div><label for="admResSubject" class="block font-bold text-gray-700 mb-1">Reservation Purpose *</label>' +
+              '<input type="text" id="admResSubject" required placeholder="e.g. OS Laboratory / Department Meeting" class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs bg-white font-medium focus:outline-none focus:border-[#880000]" /></div>' +
             '<div id="admResAlert" class="adm-alert ok"></div>' +
             '<div class="pt-3 flex items-center justify-end gap-2 border-t border-gray-100">' +
               '<button type="button" id="admResCancel" class="px-4 py-2 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-[4px]">Cancel</button>' +

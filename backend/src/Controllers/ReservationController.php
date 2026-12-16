@@ -153,6 +153,17 @@ class ReservationController
         Response::success($this->service->bookingWindow(), 'Booking window retrieved successfully.');
     }
 
+    /** PATCH /api/reservations/{reservationId}  body: { room_id, faculty_id, subject, reservation_date, start_time, end_time } */
+    public function update(Request $request, array $params): void
+    {
+        $user = $this->user($request);
+        $id = $this->parseId($params['reservationId'] ?? null, 'reservation ID');
+
+        $updated = $this->service->update($user, $id, $request->getBody());
+
+        Response::success($updated, 'Reservation updated successfully.');
+    }
+
     /** PATCH /api/reservations/{reservationId}/decision  body: { "approve": true, "reason": "..." } */
     public function decide(Request $request, array $params): void
     {

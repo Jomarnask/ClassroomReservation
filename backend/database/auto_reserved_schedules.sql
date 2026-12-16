@@ -296,17 +296,9 @@ BEGIN
         RAISE EXCEPTION 'Schedule not found.';
     END IF;
 
-    IF v_me.role = 'student' AND v_sched.program_course IS NOT NULL THEN
-        v_is_section_student :=
-            public.program_key(v_sched.program_course) = public.program_key(v_me.program_course)
-            AND v_sched.year_level = v_me.year_level
-            AND v_sched.section = v_me.section;
-    END IF;
-
     IF v_me.role <> 'admin'
-       AND NOT (v_me.role = 'faculty' AND v_sched.faculty_id = v_uid)
-       AND NOT v_is_section_student THEN
-        RAISE EXCEPTION 'Unauthorized: You cannot cancel this class session.';
+       AND NOT (v_me.role = 'faculty' AND v_sched.faculty_id = v_uid) THEN
+        RAISE EXCEPTION 'Unauthorized: Only faculty or administrators can cancel this class session.';
     END IF;
 
     IF p_date IS NULL OR p_date < v_today THEN

@@ -417,7 +417,7 @@
       return `
         <div class="p-3 bg-white border border-gray-200 rounded-[3px] flex items-center justify-between hover:border-[#880000] transition shadow-2xs">
           <div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-bold text-xs text-[#880000] font-mono">${esc('Room ' + r.room_number)}</span>
               <span class="text-xs font-semibold text-gray-800">${esc(occupant)}</span>
             </div>
@@ -679,7 +679,7 @@
       const st = cancelHit
         ? { label: 'Cancelled', cls: 'bg-rose-50 text-rose-700 border-rose-200' }
         : classState(r, now, pick.today);
-      const title = [r.subject_title, r.subject_code ? '(' + r.subject_code + ')' : ''].filter(Boolean).join(' ');
+      const title = r.subject_title || '';
 
       return `
         <div class="border border-gray-200 rounded-[3px] p-4 bg-white hover:border-[#880000] transition space-y-3 shadow-2xs">
@@ -698,10 +698,7 @@
             <span class="text-[11px] text-gray-400 font-medium truncate">${esc(section)}</span>
             ${cancelHit
               ? `<span class="text-[11px] font-semibold text-rose-600 shrink-0">Session Cancelled</span>`
-              : `<div class="flex items-center gap-2.5 shrink-0">
-                   <span class="text-[10px] font-bold text-emerald-700">Auto-Reserved</span>
-                   <button type="button" onclick="window.cancelClassSession(${Number(r.schedule_id)}, '${esc(clsDate)}', false)" class="text-red-600 hover:underline font-semibold">Cancel</button>
-                 </div>`
+              : `<span class="text-[10px] font-bold text-emerald-700 shrink-0">Auto-Reserved</span>`
             }
           </div>
         </div>`;
@@ -750,7 +747,7 @@
         <div class="p-3.5 border rounded-[3px] ${st.card} space-y-2">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
                 <span class="font-bold text-xs text-[#880000] tracking-wide font-mono">${esc(res.ref)}</span>
                 <span class="font-bold text-sm text-[#111111]">${esc(res.subject)}</span>
               </div>
@@ -763,16 +760,19 @@
             </div>
           </div>
 
-          <div class="pt-2 border-t border-gray-200/60 flex items-center justify-between gap-3 text-xs">
+          <div class="pt-2 border-t border-gray-200/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs">
             <span class="text-[11px] text-gray-500">${res.status === 'approved'
           ? 'Claim the physical key from the guard'
           : 'Cancelled automatically 1 hour before the start time if nobody approves it'}</span>
-            <div class="flex items-center gap-3 shrink-0">
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
               <button type="button" onclick="window.viewDigitalPass('${esc(res.ref)}')" class="text-[#337ab7] hover:underline font-semibold flex items-center gap-1">
                 <span>View Digital Pass</span> &nearr;
               </button>
-              ${(res.status === 'pending' || res.status === 'approved') ? `
-                <button type="button" onclick="window.cancelReservation(${Number(res.reservation_id)})" class="text-red-600 hover:underline font-semibold">
+              ${!res.classBooking && (res.status === 'pending' || res.status === 'approved') ? `
+                <a href="my-reservations.html?edit=${Number(res.reservation_id)}" class="px-2.5 py-1 text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-[4px] transition">
+                  Edit
+                </a>
+                <button type="button" onclick="window.cancelReservation(${Number(res.reservation_id)})" class="px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[4px] transition">
                   Cancel
                 </button>
               ` : ''}
@@ -1012,7 +1012,7 @@
         <tr class="hover:bg-gray-50 transition">
           <td class="py-3 px-4">
             <p class="font-bold text-gray-900">${esc(c.subject_title)}</p>
-            <p class="text-[11px] text-gray-500">${esc([c.subject_code, c.course_section].filter(Boolean).join(' • '))}</p>
+            <p class="text-[11px] text-gray-500">${esc(c.course_section || '')}</p>
           </td>
           <td class="py-3 px-4 font-semibold text-[#880000]">${esc(roomLabel(c))}</td>
           <td class="py-3 px-4">
@@ -1020,9 +1020,9 @@
             <p class="text-[11px] text-gray-500">${esc(dayLabel(next.date, now.date))}</p>
           </td>
           <td class="py-3 px-4">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span class="px-2 py-0.5 rounded-[3px] text-[10px] font-bold border ${badge.cls}">${badge.label}</span>
-              ${!cancelHit ? `<button type="button" onclick="window.cancelClassSession(${Number(c.schedule_id)}, '${esc(next.date)}', true)" class="text-[11px] font-semibold text-red-600 hover:underline">Cancel</button>` : ''}
+              ${!cancelHit ? `<button type="button" onclick="window.cancelClassSession(${Number(c.schedule_id)}, '${esc(next.date)}', true)" class="px-2 py-0.5 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[4px] transition">Cancel Class</button>` : ''}
             </div>
           </td>
         </tr>`;
@@ -1049,7 +1049,7 @@
       return `
         <div class="p-3.5 border border-amber-200 rounded-[3px] bg-amber-50/40 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div class="space-y-1">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
               <span class="font-mono font-bold text-xs bg-amber-200 text-amber-900 px-2 py-0.5 rounded-[3px]">RES-${String(r.reservation_id).padStart(4, '0')}</span>
               <span class="font-bold text-sm text-[#111111]">${esc(r.subject)}</span>
             </div>

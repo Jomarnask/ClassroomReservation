@@ -579,12 +579,6 @@
 
       <!-- Right: User Avatar & Profile Dropdown -->
       <div class="navbar-actions flex items-center gap-3 shrink-0">
-        <a href="dashboard.html" class="p-1.5 text-white hover:text-[#ffd658] transition" title="Return to Dashboard">
-          <svg class="w-5 h-5 fill-white" viewBox="0 0 24 24">
-            <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
-          </svg>
-        </a>
-
         <div class="relative">
           <button id="brProfileMenuBtn" type="button" aria-label="User Profile"
             class="w-9 h-9 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white font-bold text-xs flex items-center justify-center shadow focus:outline-none transition">
@@ -720,8 +714,6 @@
               <span
                 class="text-[10px] font-bold uppercase tracking-wider text-[#880000] bg-red-50 px-2.5 py-0.5 rounded border border-red-200"
                 id="ttFloorBadge">3rd Floor</span>
-              <span class="text-[10px] font-bold text-gray-700 bg-gray-100 px-2.5 py-0.5 rounded border border-gray-200"
-                id="ttTypeBadge">Laboratory</span>
               <span
                 class="text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 flex items-center gap-1"
                 id="ttStatusBadge">
@@ -737,9 +729,9 @@
           <!-- Controls: Color Legend + Today & Tomorrow Badge + Reserve Button -->
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 w-full lg:w-auto">
 
-            <!-- Color Legend: compact & swipeable on mobile -->
+            <!-- Color Legend: wraps cleanly without scrollbar -->
             <div
-              class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1 text-[11px] sm:text-xs">
+              class="flex flex-wrap items-center gap-1.5 py-1 text-[11px] sm:text-xs">
               <span class="inline-flex items-center gap-1 font-bold text-gray-700 bg-gray-50 px-2 sm:px-2.5 py-1 rounded border border-gray-200 whitespace-nowrap">
                 <span class="w-2.5 h-2.5 rounded-[2px] bg-[#2563eb] border border-[#1d4ed8]"></span>
                 <span>Class</span>
@@ -887,10 +879,10 @@
 
         <!-- Input 5: "subject/purpose" textfield -->
         <div>
-          <label for="resSubject" class="block font-bold text-gray-700 mb-1">Subject Code &amp; Reservation Purpose
+          <label for="resSubject" class="block font-bold text-gray-700 mb-1">Reservation Purpose
             *</label>
           <input type="text" id="resSubject" required
-            placeholder="e.g. CS314 - OS Laboratory Practical Exam / Research Defense"
+            placeholder="e.g. OS Laboratory Practical Exam / Research Defense"
             class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium" />
         </div>
 
@@ -902,7 +894,7 @@
         <!-- Modal Footer Controls -->
         <div class="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 border-t border-gray-100">
           <button type="button" id="btnCancelReservation"
-            class="btn-ghost w-full sm:w-auto px-4 py-2.5 text-xs font-semibold text-gray-600 hover:bg-gray-100 rounded-[4px] text-center">
+            class="w-full sm:w-auto px-4 py-2.5 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-[4px] shadow-xs transition text-center">
             Cancel
           </button>
           <button type="submit" id="btnConfirmReservation"
@@ -912,6 +904,29 @@
         </div>
 
       </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL PANEL: RESERVATION / CLASS DETAILS ================= -->
+  <div id="slotDetailsOverlay" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[75] hidden items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-[10px] shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200">
+      <div class="p-4 bg-[#880000] text-white flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <span id="slotDetailsKind" class="inline-block text-[10px] font-bold uppercase tracking-wider text-[#ffd658]">Details</span>
+          <h3 class="font-bold text-sm text-white truncate" id="slotDetailsTitle">Reservation / Class Details</h3>
+        </div>
+        <button type="button" id="btnCloseSlotDetails" class="text-white hover:bg-white/20 p-1.5 rounded transition shrink-0" aria-label="Close details">✕</button>
+      </div>
+
+      <div id="slotDetailsBody" class="p-4 sm:p-6 space-y-3 text-xs overflow-y-auto flex-1">
+        <!-- Populated dynamically -->
+      </div>
+
+      <div id="slotDetailsFooter" class="p-4 bg-gray-50 border-t border-gray-100 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 shrink-0">
+        <button type="button" id="btnDismissSlotDetails" class="w-full sm:w-auto px-4 py-2 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-[4px] transition text-center">
+          Close
+        </button>
+      </div>
     </div>
   </div>
 

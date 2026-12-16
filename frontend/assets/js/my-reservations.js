@@ -25,6 +25,10 @@
     role: 'Student',
     reservations: [],
     classes: [],
+    rooms: [],
+    faculty: [],
+    editingReservation: null,
+    submittingEdit: false,
     activeFilter: 'all',
     searchQuery: '',
     toastTimer: null,
@@ -186,6 +190,7 @@
           id: formatRefId(r.reservation_id),
           dbId: r.reservation_id,
           itemType: 'reservation',
+          roomDbId: r.room_id,
           roomId: r.room_number || String(r.room_id),
           roomName: r.room_name || ('Room ' + (r.room_number || r.room_id)),
           date: r.reservation_date,
@@ -194,6 +199,7 @@
           end: formatTime(r.end_time),
           endRaw: r.end_time,
           subject: r.subject,
+          facultyId: r.faculty_id || '',
           faculty: r.faculty_name || '',
           classBooking: r.class_booking === true,
           classLabel: r.class_booking === true ? classText(r.program_course, r.year_level, r.section) : '',
@@ -221,7 +227,7 @@
           start: formatTime(c.start_time),
           startRaw: c.start_time,
           end: formatTime(c.end_time),
-          subject: [c.subject_code, c.subject_title].filter(Boolean).join(' - '),
+          subject: c.subject_title || '',
           faculty: c.faculty_name || '',
           classLabel: c.course_section || classText(c.program_course, c.year_level, c.section),
           status: cancelHit ? 'cancelled' : 'scheduled',
@@ -395,15 +401,20 @@
   // ── Render Reservations Table ───────────────────────────────────────────
   function renderTable() {
     const tbody = document.getElementById('reservationsTableBody');
+    const mobileList = document.getElementById('reservationsMobileList');
     const emptyState = document.getElementById('emptyState');
     if (!tbody) return;
 
     tbody.innerHTML = '';
+    if (mobileList) mobileList.innerHTML = '';
 
     // Loading row (first load only, while nothing is shown yet)
     if (state.loading && state.reservations.length === 0) {
       emptyState?.classList.add('hidden');
       tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-gray-500 font-medium">Loading your reservations...</td></tr>';
+      if (mobileList) {
+        mobileList.innerHTML = '<div class="py-10 px-4 text-center text-xs text-gray-500 font-medium">Loading your reservations...</div>';
+      }
       return;
     }
 
@@ -463,8 +474,33 @@
       }
 
       const dateStr = r.date ? new Date(r.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Scheduled';
-      const canCancelReservation = r.itemType !== 'class' && (status === 'pending' || status === 'approved');
-      const canCancelClass = r.itemType === 'class' && !r.isCancelledNext && !!r.date;
+      const canEditReservation = state.role === 'Student' && r.itemType !== 'class' && !r.classBooking && (status === 'pending' || status === 'approved');
+      const canCancelReservation = r.itemType !== 'class' && !r.classBooking && (status === 'pending' || status === 'approved');
+      const canCancelClass = state.role === 'Faculty' && r.itemType === 'class' && !r.isCancelledNext && !!r.date;
+
+      const pencilIcon = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
+      const cancelIcon = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 18L18 6M6 6l12 12"/></svg>';
+
+      const actionButtonsHtml = `
+        <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(r.id)}">
+          Details
+        </button>
+        ${canEditReservation ? `
+          <button type="button" class="btn-edit-req p-1.5 text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-[5px] transition inline-flex items-center justify-center" data-id="${esc(r.id)}" title="Edit Reservation" aria-label="Edit Reservation">
+            ${pencilIcon}
+          </button>
+        ` : ''}
+        ${canCancelReservation ? `
+          <button type="button" class="btn-cancel-req p-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[5px] transition inline-flex items-center justify-center" data-id="${esc(r.id)}" title="Cancel Reservation" aria-label="Cancel Reservation">
+            ${cancelIcon}
+          </button>
+        ` : ''}
+        ${canCancelClass ? `
+          <button type="button" class="btn-cancel-class p-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[5px] transition inline-flex items-center justify-center" data-id="${esc(r.id)}" title="Cancel Class" aria-label="Cancel Class">
+            ${cancelIcon}
+          </button>
+        ` : ''}
+      `;
 
       tr.innerHTML = `
         <td class="py-4 px-4 sm:px-6 font-extrabold text-[#880000]">${esc(r.id)}</td>
@@ -485,24 +521,46 @@
           ${esc(facultyLabel(r.faculty))}
         </td>
         <td class="py-4 px-4">${statusBadge}</td>
-        <td class="py-4 px-4 sm:px-6 text-right space-x-1 whitespace-nowrap">
-          <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(r.id)}">
-            Details
-          </button>
-          ${canCancelReservation ? `
-            <button type="button" class="btn-cancel-req px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(r.id)}">
-              Cancel
-            </button>
-          ` : ''}
-          ${canCancelClass ? `
-            <button type="button" class="btn-cancel-class px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(r.id)}">
-              Cancel
-            </button>
-          ` : ''}
+        <td class="py-4 px-4 sm:px-6 text-right">
+          <div class="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+            ${actionButtonsHtml}
+          </div>
         </td>
       `;
 
       tbody.appendChild(tr);
+
+      if (mobileList) {
+        const card = document.createElement('div');
+        card.className = 'p-4 space-y-2.5 bg-white hover:bg-gray-50/70 transition text-xs';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-[#880000]">${esc(r.id)}</span>
+            ${statusBadge}
+          </div>
+          <div>
+            <p class="font-bold text-gray-900 text-sm">${esc(r.subject || 'N/A')}</p>
+            <p class="text-[11px] text-gray-600 mt-0.5">${esc(r.roomName)} (Room ${esc(r.roomId)})</p>
+            ${r.itemType === 'class' ? `<div class="mt-1 inline-block text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">Scheduled Class${r.classLabel ? ' (' + esc(r.classLabel) + ')' : ''}</div>` : ''}
+            ${r.classBooking ? `<div class="mt-1 inline-block text-[10px] font-bold text-blue-700 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5">Booked for your class${r.classLabel ? ' (' + esc(r.classLabel) + ')' : ''} by Admin</div>` : ''}
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-gray-600">
+            <div>
+              <span class="block text-[10px] uppercase font-bold text-gray-400">Schedule</span>
+              <span class="font-semibold text-gray-800">${r.itemType === 'class' ? esc('Weekly (' + r.day + ') • ' + dateStr) : esc(dateStr)}</span>
+              <span class="block">${esc(r.start)} – ${esc(r.end)}</span>
+            </div>
+            <div>
+              <span class="block text-[10px] uppercase font-bold text-gray-400">Professor</span>
+              <span class="font-semibold text-gray-800">${esc(facultyLabel(r.faculty))}</span>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-1.5">
+            ${actionButtonsHtml}
+          </div>
+        `;
+        mobileList.appendChild(card);
+      }
     });
 
     // Wire Details Buttons
@@ -510,7 +568,10 @@
       btn.addEventListener('click', () => openDetailsModal(btn.dataset.id));
     });
 
-    // Wire Cancel Buttons
+    // Wire Edit & Cancel Buttons
+    document.querySelectorAll('.btn-edit-req').forEach(btn => {
+      btn.addEventListener('click', () => openEditModal(btn.dataset.id));
+    });
     document.querySelectorAll('.btn-cancel-req').forEach(btn => {
       btn.addEventListener('click', () => cancelReservation(btn.dataset.id));
     });
@@ -556,7 +617,7 @@
       </div>
 
       <div class="p-3 bg-gray-50 rounded-[8px] border border-gray-200">
-        <p class="text-[10px] font-bold uppercase text-gray-500">Subject Code &amp; Purpose</p>
+        <p class="text-[10px] font-bold uppercase text-gray-500">Purpose / Subject</p>
         <p class="font-bold text-gray-900 mt-0.5">${esc(r.subject || 'N/A')}</p>
       </div>
 
@@ -695,8 +756,24 @@
     }
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') closeDetailsModal();
+      if (e.key === 'Escape') {
+        closeDetailsModal();
+        closeEditModal();
+      }
     });
+
+    const btnCloseEdit = document.getElementById('btnCloseEditModal');
+    const btnCancelEdit = document.getElementById('btnCancelEditRes');
+    const editOverlay = document.getElementById('editReservationOverlay');
+    const editForm = document.getElementById('editReservationForm');
+    if (btnCloseEdit) btnCloseEdit.addEventListener('click', closeEditModal);
+    if (btnCancelEdit) btnCancelEdit.addEventListener('click', closeEditModal);
+    if (editOverlay) {
+      editOverlay.addEventListener('click', (e) => {
+        if (e.target === editOverlay) closeEditModal();
+      });
+    }
+    if (editForm) editForm.addEventListener('submit', handleEditSubmit);
 
     // Toast close button
     const btnCloseToast = document.getElementById('btnCloseToast');
@@ -717,12 +794,170 @@
     });
   }
 
+  // ── Edit / Reschedule Reservation ───────────────────────────────────────
+  function populateEditTimeSelects() {
+    const startSel = document.getElementById('editResStart');
+    const endSel = document.getElementById('editResEnd');
+    if (!startSel || !endSel || startSel.options.length > 0) return;
+
+    for (let m = 7 * 60; m <= 21 * 60; m += 30) {
+      const hh = String(Math.floor(m / 60)).padStart(2, '0');
+      const mm = String(m % 60).padStart(2, '0');
+      const sql = `${hh}:${mm}:00`;
+      const label = formatTime(sql);
+      if (m < 21 * 60) {
+        const opt = document.createElement('option');
+        opt.value = sql;
+        opt.textContent = label;
+        startSel.appendChild(opt);
+      }
+      if (m > 7 * 60) {
+        const opt = document.createElement('option');
+        opt.value = sql;
+        opt.textContent = label;
+        endSel.appendChild(opt);
+      }
+    }
+  }
+
+  async function ensureEditLookups() {
+    if (!state.rooms.length) {
+      state.rooms = await api.rooms.list({ active: true }).catch(() => []);
+    }
+    if (!state.faculty.length) {
+      state.faculty = await api.faculty.list().catch(() => []);
+    }
+    const roomSel = document.getElementById('editResRoom');
+    if (roomSel && roomSel.options.length === 0) {
+      state.rooms.forEach(rm => {
+        const opt = document.createElement('option');
+        opt.value = rm.room_id;
+        opt.textContent = rm.room_name || ('Room ' + rm.room_number);
+        roomSel.appendChild(opt);
+      });
+    }
+    const facSel = document.getElementById('editResFaculty');
+    if (facSel && facSel.options.length === 0) {
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = true;
+      placeholder.textContent = '-- Select Faculty Professor --';
+      facSel.appendChild(placeholder);
+      state.faculty.forEach(f => {
+        const opt = document.createElement('option');
+        opt.value = f.user_id;
+        opt.textContent = f.full_name;
+        facSel.appendChild(opt);
+      });
+    }
+  }
+
+  async function openEditModal(id) {
+    const r = state.reservations.find(item => String(item.id) === String(id) || String(item.dbId) === String(id));
+    if (!r || r.classBooking) return;
+
+    populateEditTimeSelects();
+    await ensureEditLookups();
+
+    const win = await api.bookingWindow().catch(() => null);
+    const dateInput = document.getElementById('editResDate');
+    if (dateInput && win && Array.isArray(win.days) && win.days.length) {
+      const dates = win.days.map(d => d.date).filter(Boolean).sort();
+      if (dates.length) {
+        dateInput.min = dates[0];
+        dateInput.max = dates[dates.length - 1];
+      }
+    }
+
+    state.editingReservation = r;
+    const titleEl = document.getElementById('editModalTitle');
+    if (titleEl) titleEl.textContent = `Edit Reservation ${r.id}`;
+
+    const roomSel = document.getElementById('editResRoom');
+    if (roomSel && r.roomDbId) roomSel.value = String(r.roomDbId);
+    if (dateInput) dateInput.value = r.date || '';
+
+    const startSel = document.getElementById('editResStart');
+    const endSel = document.getElementById('editResEnd');
+    if (startSel && r.startRaw) startSel.value = r.startRaw.length === 5 ? r.startRaw + ':00' : r.startRaw;
+    if (endSel && r.endRaw) endSel.value = r.endRaw.length === 5 ? r.endRaw + ':00' : r.endRaw;
+
+    const facSel = document.getElementById('editResFaculty');
+    if (facSel && r.facultyId) facSel.value = r.facultyId;
+
+    const subjInput = document.getElementById('editResSubject');
+    if (subjInput) subjInput.value = r.subject || '';
+
+    const overlay = document.getElementById('editReservationOverlay');
+    if (overlay) {
+      overlay.classList.remove('hidden');
+      overlay.classList.add('flex');
+      document.body.style.overflow = 'hidden';
+    }
+  }
+
+  function closeEditModal() {
+    const overlay = document.getElementById('editReservationOverlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+      document.body.style.overflow = '';
+    }
+    state.editingReservation = null;
+  }
+
+  async function handleEditSubmit(e) {
+    e.preventDefault();
+    if (state.submittingEdit || !state.editingReservation) return;
+
+    const roomId = Number(document.getElementById('editResRoom')?.value);
+    const dateVal = document.getElementById('editResDate')?.value;
+    const startVal = document.getElementById('editResStart')?.value;
+    const endVal = document.getElementById('editResEnd')?.value;
+    const facultyId = document.getElementById('editResFaculty')?.value;
+    const subject = document.getElementById('editResSubject')?.value.trim();
+
+    if (!roomId || !dateVal || !startVal || !endVal || !facultyId || !subject) {
+      showToast('Please complete all required fields.');
+      return;
+    }
+
+    const saveBtn = document.getElementById('btnSaveEditRes');
+    state.submittingEdit = true;
+    if (saveBtn) saveBtn.disabled = true;
+
+    try {
+      await api.reservations.update(state.editingReservation.dbId, {
+        room_id: roomId,
+        faculty_id: facultyId,
+        subject: subject.slice(0, 150),
+        reservation_date: dateVal,
+        start_time: startVal,
+        end_time: endVal
+      });
+      closeEditModal();
+      showToast('Reservation updated successfully.');
+      await loadReservations();
+    } catch (err) {
+      console.error('Update reservation failed:', err);
+      showToast(err.message || 'Could not update reservation.');
+    } finally {
+      state.submittingEdit = false;
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
   // ── Initialization ──────────────────────────────────────────────────────
   async function init() {
     const ok = await guard();
     if (!ok) return;
     wireEvents();
     await loadReservations();
+
+    const editParam = new URLSearchParams(window.location.search).get('edit');
+    if (editParam) {
+      await openEditModal(editParam);
+    }
   }
 
   if (document.readyState === 'loading') {

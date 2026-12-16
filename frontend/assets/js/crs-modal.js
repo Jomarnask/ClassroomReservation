@@ -318,7 +318,8 @@
       title: 'Confirm Cancellation',
       confirmText: 'Yes, Cancel',
       cancelText: 'Keep',
-      remarksLabel: 'Cancellation Remarks (Optional)',
+      required: true,
+      remarksLabel: 'Cancellation Remarks *',
       remarksPlaceholder: 'e.g. Faculty unavailable, class suspended, room no longer needed...'
     }, opts);
 
@@ -360,6 +361,7 @@
               <textarea id="crsCancelRemarksInput" rows="3" maxlength="500"
                 placeholder="${escapeHtml(o.remarksPlaceholder)}"
                 style="width:100%; padding:8px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:12px; color:#111827; resize:vertical; outline:none; font-family:inherit;"></textarea>
+              <p id="crsCancelRemarksErr" style="display:none; margin-top:4px; font-size:11px; font-weight:600; color:#dc2626;">Cancellation remarks are required.</p>
             </div>
             <div class="crs-modal-btn-group">
               <button type="button" class="crs-modal-btn crs-modal-btn-secondary crs-modal-cancel-btn">
@@ -379,12 +381,30 @@
       });
 
       const remarksEl = overlay.querySelector('#crsCancelRemarksInput');
+      const remarksErrEl = overlay.querySelector('#crsCancelRemarksErr');
       const confirmBtn = overlay.querySelector('.crs-modal-confirm-btn');
       const cancelBtn = overlay.querySelector('.crs-modal-cancel-btn');
+
+      if (remarksEl) {
+        remarksEl.addEventListener('input', function () {
+          if (remarksEl.value.trim() !== '') {
+            remarksEl.style.borderColor = '#d1d5db';
+            if (remarksErrEl) remarksErrEl.style.display = 'none';
+          }
+        });
+      }
 
       let closed = false;
       function close(confirmed) {
         if (closed) return;
+        if (confirmed && o.required && (!remarksEl || remarksEl.value.trim() === '')) {
+          if (remarksEl) {
+            remarksEl.style.borderColor = '#dc2626';
+            try { remarksEl.focus(); } catch (_) {}
+          }
+          if (remarksErrEl) remarksErrEl.style.display = 'block';
+          return;
+        }
         closed = true;
         const result = confirmed ? { remarks: (remarksEl ? remarksEl.value.trim() : '') } : null;
 

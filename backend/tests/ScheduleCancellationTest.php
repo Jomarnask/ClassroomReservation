@@ -22,7 +22,17 @@ class ScheduleCancellationTest extends TestCase
         $this->expectException(ApiException::class);
         $this->expectExceptionCode(422);
 
-        $service->cancelSession($this->dummyUser(), 1, ['date' => '12/01/2026']);
+        $service->cancelSession($this->dummyUser(), 1, ['date' => '12/01/2026', 'remarks' => 'No class']);
+    }
+
+    public function testCancelSessionRejectsEmptyRemarks(): void
+    {
+        $service = new ScheduleService();
+
+        $this->expectException(ApiException::class);
+        $this->expectExceptionCode(422);
+
+        $service->cancelSession($this->dummyUser(), 1, ['remarks' => '   ']);
     }
 
     public function testCancelSessionRejectsOversizedRemarks(): void
@@ -33,6 +43,16 @@ class ScheduleCancellationTest extends TestCase
         $this->expectExceptionCode(422);
 
         $service->cancelSession($this->dummyUser(), 1, ['remarks' => str_repeat('a', 501)]);
+    }
+
+    public function testCancelReservationRejectsEmptyRemarks(): void
+    {
+        $service = new ReservationService();
+
+        $this->expectException(ApiException::class);
+        $this->expectExceptionCode(422);
+
+        $service->cancel($this->dummyUser(), 1, '  ');
     }
 
     public function testCancelReservationRejectsOversizedRemarks(): void

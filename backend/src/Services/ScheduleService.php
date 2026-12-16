@@ -162,15 +162,18 @@ class ScheduleService
 
     /**
      * Cancels a single upcoming occurrence of a recurring weekly schedule.
-     * Allowed for matching-section students, tagged faculty, and admins.
+     * Allowed for tagged faculty and admins only.
      */
     public function cancelSession(AuthenticatedUser $user, int $scheduleId, array $input): array
     {
         $rawRemarks = array_key_exists('remarks', $input) ? trim((string) $input['remarks']) : '';
+        if ($rawRemarks === '') {
+            throw new ApiException('Cancellation remarks are required.', 422);
+        }
         if (mb_strlen($rawRemarks) > 500) {
             throw new ApiException('Cancellation remarks must not exceed 500 characters.', 422);
         }
-        $remarks = $rawRemarks === '' ? null : $rawRemarks;
+        $remarks = $rawRemarks;
 
         $date = null;
         if (!empty($input['date'])) {
@@ -183,7 +186,12 @@ class ScheduleService
         }
 
         return $this->run($user, function (PDO $pdo) use ($user, $scheduleId, $date, $remarks) {
-            $this->activeProfile($pdo, $user);
+            $me = $this->activeProfile($pdo, $user);
+            $role = strtolower((string) ($me['role'] ?? ''));
+
+            if ($role !== 'faculty' && $role !== 'admin') {
+                throw new ApiException('Only faculty or administrators can cancel class sessions.', 403);
+            }
 
             if ($date === null) {
                 $sched = $this->repository->findById($pdo, $scheduleId);

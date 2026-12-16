@@ -226,10 +226,6 @@
 
       <!-- Right: User Avatar & Profile Dropdown -->
       <div class="navbar-actions flex items-center gap-3 shrink-0">
-        <a href="dashboard.html" class="p-1.5 text-white hover:text-[#ffd658] transition" title="Return to Dashboard">
-          <svg class="w-5 h-5 fill-white" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
-        </a>
-
         <div class="relative">
           <button id="brProfileMenuBtn" type="button" aria-label="User Profile" class="w-9 h-9 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white font-bold text-xs flex items-center justify-center shadow focus:outline-none transition">
             <span id="brAvatarText">--</span>
@@ -287,37 +283,37 @@
     </section>
 
     <!-- Stats Summary Cards -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Total Requests</p>
-          <p class="text-2xl font-extrabold text-gray-900 mt-1" id="statTotalCount">0</p>
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Total Requests</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-gray-900 mt-1" id="statTotalCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-lg">📁</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">📁</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Approved</p>
-          <p class="text-2xl font-extrabold text-emerald-600 mt-1" id="statApprovedCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Approved</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1" id="statApprovedCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-lg">✔</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">✔</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Pending Approval</p>
-          <p class="text-2xl font-extrabold text-amber-600 mt-1" id="statPendingCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Pending</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-1" id="statPendingCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-lg">⏳</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">⏳</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Rejected / Cancelled</p>
-          <p class="text-2xl font-extrabold text-rose-600 mt-1" id="statRejectedCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Declined / Cancelled</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-rose-600 mt-1" id="statRejectedCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center font-bold text-lg">✖</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">✖</div>
       </div>
     </section>
 
@@ -328,7 +324,7 @@
       <div class="p-4 sm:p-6 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gray-50/50">
         
         <!-- Status Filter Tabs -->
-        <div class="flex items-center gap-1 bg-gray-200/70 p-1 rounded-[10px] overflow-x-auto text-xs font-semibold text-gray-700">
+        <div class="flex flex-wrap items-center gap-1 bg-gray-200/70 p-1 rounded-[10px] text-xs font-semibold text-gray-700">
           <button type="button" class="tab-btn active px-3.5 py-1.5 rounded-[7px] transition bg-white text-gray-900 shadow-sm" data-filter="all">All</button>
           <button type="button" class="tab-btn px-3.5 py-1.5 rounded-[7px] transition hover:text-gray-900" data-filter="classes">Scheduled Classes</button>
           <button type="button" class="tab-btn px-3.5 py-1.5 rounded-[7px] transition hover:text-gray-900" data-filter="pending">Pending</button>
@@ -344,15 +340,20 @@
 
       </div>
 
-      <!-- Table Container -->
-      <div class="overflow-x-auto">
+      <!-- Mobile Card List (phones) -->
+      <div id="reservationsMobileList" class="md:hidden divide-y divide-gray-100">
+        <!-- Dynamic mobile cards rendered by JS -->
+      </div>
+
+      <!-- Desktop Table Container -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-left text-xs text-gray-700 border-collapse">
           <thead class="bg-gray-100/80 text-gray-700 font-bold uppercase tracking-wider text-[11px] border-b border-gray-200">
             <tr>
               <th class="py-3.5 px-4 sm:px-6">Ref ID</th>
               <th class="py-3.5 px-4">Room / Facility</th>
               <th class="py-3.5 px-4">Schedule &amp; Time</th>
-              <th class="py-3.5 px-4">Subject Code &amp; Purpose</th>
+              <th class="py-3.5 px-4">Purpose / Subject</th>
               <th class="py-3.5 px-4">Tagged Professor</th>
               <th class="py-3.5 px-4">Status</th>
               <th class="py-3.5 px-4 sm:px-6 text-right">Actions</th>
@@ -402,6 +403,61 @@
           Close
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- ================= EDIT RESERVATION MODAL ================= -->
+  <div id="editReservationOverlay" class="fixed inset-0 bg-black/50 backdrop-blur-[2px] z-[75] hidden items-center justify-center p-3 sm:p-4">
+    <div class="bg-white rounded-[10px] shadow-2xl max-w-lg w-full max-h-[92vh] flex flex-col overflow-hidden border border-gray-200 animate-fade-in">
+      <div class="bg-[#880000] px-4 sm:px-6 py-4 flex items-center justify-between shrink-0">
+        <div>
+          <span class="text-[10px] font-bold uppercase tracking-wider text-white/80">Reschedule / Update</span>
+          <h3 class="font-bold text-sm text-white" id="editModalTitle">Edit Reservation</h3>
+        </div>
+        <button type="button" id="btnCloseEditModal" class="text-white hover:bg-white/20 p-1.5 rounded transition">✕</button>
+      </div>
+
+      <form id="editReservationForm" class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1">
+        <div>
+          <label for="editResRoom" class="block font-bold text-gray-700 mb-1">Room / Facility *</label>
+          <select id="editResRoom" required class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium"></select>
+        </div>
+
+        <div>
+          <label for="editResDate" class="block font-bold text-gray-700 mb-1">Reservation Date *</label>
+          <input type="date" id="editResDate" required class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium" />
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="editResStart" class="block font-bold text-gray-700 mb-1">Start Time *</label>
+            <select id="editResStart" required class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium"></select>
+          </div>
+          <div>
+            <label for="editResEnd" class="block font-bold text-gray-700 mb-1">End Time *</label>
+            <select id="editResEnd" required class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium"></select>
+          </div>
+        </div>
+
+        <div>
+          <label for="editResFaculty" class="block font-bold text-gray-700 mb-1">Tagged Faculty Professor *</label>
+          <select id="editResFaculty" required class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium"></select>
+        </div>
+
+        <div>
+          <label for="editResSubject" class="block font-bold text-gray-700 mb-1">Reservation Purpose *</label>
+          <input type="text" id="editResSubject" required maxlength="150" placeholder="e.g. OS Laboratory Practical Exam / Research Defense" class="w-full px-3 py-2 border border-gray-300 rounded-[4px] text-xs focus:outline-none focus:border-[#880000] bg-white font-medium" />
+        </div>
+
+        <div class="pt-3 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 border-t border-gray-100">
+          <button type="button" id="btnCancelEditRes" class="w-full sm:w-auto px-4 py-2 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-[4px] transition text-center">
+            Cancel
+          </button>
+          <button type="submit" id="btnSaveEditRes" class="w-full sm:w-auto px-5 py-2 text-xs font-bold bg-[#880000] hover:bg-[#5c0000] text-white rounded-[4px] shadow transition text-center">
+            Save Changes
+          </button>
+        </div>
+      </form>
     </div>
   </div>
 
