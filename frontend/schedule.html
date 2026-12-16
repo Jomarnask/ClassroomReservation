@@ -271,37 +271,37 @@
     </section>
 
     <!-- Stats Summary Cards -->
-    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Total Schedules</p>
-          <p class="text-2xl font-extrabold text-gray-900 mt-1" id="statTotalCount">0</p>
+    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Total Schedules</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-gray-900 mt-1" id="statTotalCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-lg">📚</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">📚</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Today's Classes</p>
-          <p class="text-2xl font-extrabold text-blue-600 mt-1" id="statTodayCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Today's Classes</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-blue-600 mt-1" id="statTodayCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-lg">📅</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">📅</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Tagged Requests</p>
-          <p class="text-2xl font-extrabold text-amber-600 mt-1" id="statTaggedCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Tagged Requests</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-amber-600 mt-1" id="statTaggedCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-lg">📝</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">📝</div>
       </div>
 
-      <div class="bg-white p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between">
-        <div>
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Approved Requests</p>
-          <p class="text-2xl font-extrabold text-emerald-600 mt-1" id="statApprovedCount">0</p>
+      <div class="bg-white p-3.5 sm:p-4 rounded-[14px] border border-gray-200 shadow-sm flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <p class="text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider truncate">Approved Requests</p>
+          <p class="text-xl sm:text-2xl font-extrabold text-emerald-600 mt-1" id="statApprovedCount">0</p>
         </div>
-        <div class="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-lg">✔</div>
+        <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-base sm:text-lg shrink-0">✔</div>
       </div>
     </section>
 
@@ -312,7 +312,7 @@
       <div class="p-4 sm:p-6 border-b border-gray-200 flex flex-col md:flex-row md:items-center justify-between gap-4 bg-gray-50/50">
         
         <!-- Status Filter Tabs -->
-        <div class="flex items-center gap-1 bg-gray-200/70 p-1 rounded-[10px] overflow-x-auto text-xs font-semibold text-gray-700">
+        <div class="flex flex-wrap items-center gap-1 bg-gray-200/70 p-1 rounded-[10px] text-xs font-semibold text-gray-700">
           <button type="button" class="tab-btn active px-3.5 py-1.5 rounded-[7px] transition bg-white text-gray-900 shadow-sm" data-filter="all">All Schedules</button>
           <button type="button" class="tab-btn px-3.5 py-1.5 rounded-[7px] transition hover:text-gray-900" data-filter="class">Regular Classes</button>
           <button type="button" class="tab-btn px-3.5 py-1.5 rounded-[7px] transition hover:text-gray-900" data-filter="reservation">Tagged Reservations</button>
@@ -327,8 +327,13 @@
 
       </div>
 
-      <!-- Table Container -->
-      <div class="overflow-x-auto">
+      <!-- Mobile Card List (phones) -->
+      <div id="scheduleMobileList" class="md:hidden divide-y divide-gray-100">
+        <!-- Dynamic mobile cards rendered by JS -->
+      </div>
+
+      <!-- Desktop Table Container -->
+      <div class="hidden md:block overflow-x-auto">
         <table class="w-full text-left text-xs text-gray-700 border-collapse">
           <thead class="bg-gray-100/80 text-gray-700 font-bold uppercase tracking-wider text-[11px] border-b border-gray-200">
             <tr>
@@ -359,11 +364,11 @@
   </main>
 
   <!-- ================= DETAILS MODAL ================= -->
-  <div id="detailsOverlay" class="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-4">
-    <div class="bg-white border border-gray-200 rounded-[18px] shadow-2xl w-full max-w-lg overflow-hidden animate-modal-pop">
+  <div id="detailsOverlay" class="fixed inset-0 z-[70] bg-slate-900/60 backdrop-blur-sm hidden flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-white border border-gray-200 rounded-[18px] shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden animate-modal-pop">
       
       <!-- Modal Header -->
-      <div class="p-4 bg-[#880000] text-white flex items-center justify-between">
+      <div class="p-4 bg-[#880000] text-white flex items-center justify-between shrink-0">
         <div class="flex items-center gap-2">
           <span class="text-lg">📋</span>
           <h3 class="font-bold text-sm text-white" id="modalRefId">Schedule Item Details</h3>
@@ -372,13 +377,13 @@
       </div>
 
       <!-- Modal Content -->
-      <div class="p-6 space-y-4 text-xs" id="detailsModalBody">
+      <div class="p-4 sm:p-6 space-y-4 text-xs overflow-y-auto flex-1" id="detailsModalBody">
         <!-- Rendered dynamically -->
       </div>
 
       <!-- Modal Footer -->
-      <div class="p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end">
-        <button type="button" id="btnDismissDetails" class="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold rounded-[6px] transition">
+      <div class="p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end shrink-0">
+        <button type="button" id="btnDismissDetails" class="w-full sm:w-auto px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-bold rounded-[6px] transition">
           Close
         </button>
       </div>

@@ -118,6 +118,10 @@
       takenSlots: function (roomId, from, to) {
         return request('/api/rooms/' + encodeURIComponent(roomId) + '/taken-slots' + toQuery({ from: from, to: to }));
       },
+      // Approved slots across all active rooms for a single date (YYYY-MM-DD)
+      availability: function (date) {
+        return request('/api/rooms/availability' + toQuery({ date: date }));
+      },
     },
     users: {
       // Admin only. filters: { status: 'pending', role: 'student', limit: 500 }

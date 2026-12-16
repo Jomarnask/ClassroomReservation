@@ -184,11 +184,12 @@
     visible.forEach(n => {
       const meta = floorMeta(n);
       const floorRooms = state.rooms.filter(r => r.floor === n);
+      const activeCount = floorRooms.filter(r => r.active).length;
       const col = document.createElement('div');
       col.className = 'floor';
       col.innerHTML =
         '<div class="floor-head">' +
-          '<div><strong>' + esc(meta.name) + '</strong><small>' + esc(meta.sub) + ' • ' + floorRooms.length + ' Rooms</small></div>' +
+          '<div><strong>' + esc(meta.name) + '</strong><small>' + esc(meta.sub) + ' (' + activeCount + '/' + floorRooms.length + ' available rooms)</small></div>' +
           '<span class="lvl">L' + n + '</span>' +
         '</div>' +
         '<div class="room-grid"></div>';

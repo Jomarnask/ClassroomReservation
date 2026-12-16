@@ -10,7 +10,7 @@ DO $$
 DECLARE
     tbl TEXT;
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['rooms', 'room_reservations', 'room_schedules', 'notifications']
+    FOREACH tbl IN ARRAY ARRAY['rooms', 'room_reservations', 'room_schedules', 'schedule_cancellations', 'notifications']
     LOOP
         IF NOT EXISTS (
             SELECT 1

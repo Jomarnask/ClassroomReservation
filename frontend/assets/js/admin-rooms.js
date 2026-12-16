@@ -470,9 +470,10 @@ window.supabaseClient = client;
     wrap.innerHTML = floors.map(function (n) {
       var meta = floorMeta(n);
       var rooms = list.filter(function (r) { return r.floor === n; });
+      var activeCount = rooms.filter(function (r) { return r.active; }).length;
       return '<div class="border border-gray-200 rounded-[4px] bg-white">' +
         '<div class="flex items-center justify-between px-3 py-2 bg-gray-50 border-b border-gray-200 rounded-t-[4px]">' +
-          '<div><strong class="text-xs text-gray-900">' + esc(meta.name) + '</strong> <small class="text-[10px] text-gray-500">' + esc(meta.sub) + ' (' + rooms.length + ' Rooms)</small></div>' +
+          '<div><strong class="text-xs text-gray-900">' + esc(meta.name) + '</strong> <small class="text-[10px] text-gray-500">' + esc(meta.sub) + ' (' + activeCount + '/' + rooms.length + ' available rooms)</small></div>' +
           '<span class="text-[10px] font-bold text-[#880000] bg-red-50 border border-red-200 rounded px-1.5">L' + n + '</span>' +
         '</div>' +
         '<div class="p-3 flex flex-wrap gap-2">' +

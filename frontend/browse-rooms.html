@@ -65,6 +65,21 @@
       transform: translateY(-2px);
     }
 
+    .room[data-gma="faculty-mine"] .badge {
+      background: #2563eb;
+    }
+
+    .room.faculty-mine-card {
+      border-color: #93c5fd;
+      background-color: #eff6ff;
+      color: #1e40af;
+    }
+
+    .room.faculty-mine-card:hover {
+      border-color: #2563eb;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.16);
+    }
+
     /* INACTIVE / UNAVAILABLE ROOM STYLES (RED DOT ROOMS) */
     .room:disabled,
     .room[disabled] {
@@ -666,13 +681,50 @@
           <p class="muted">Click on an available classroom or laboratory to launch its weekly timetable panel.</p>
         </div>
         <div class="flex flex-wrap items-center gap-3">
-          <div class="flex items-center gap-3 text-xs text-gray-600 mr-2">
+          <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600 mr-2">
+            <span id="facultyLegendItem" class="hidden inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#2563eb]"></span>
+              Your Class / Tagged</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#22c55e]"></span>
               Available</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#ef4444]"></span>
-              Occupied / Inactive</span>
+              Occupied / Fully Booked / Inactive</span>
           </div>
           <span class="pill" id="totalRooms">Total: 0 Rooms</span>
+        </div>
+      </div>
+
+      <!-- Date & Time First Filter Bar -->
+      <div class="mb-5 p-3.5 sm:p-4 bg-gray-50 border border-gray-200 rounded-[14px]">
+        <div class="flex flex-col lg:flex-row lg:items-end gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 flex-1">
+            <div>
+              <label for="availDateFilter" class="block text-[11px] font-bold text-gray-700 mb-1">Desired Date</label>
+              <select id="availDateFilter"
+                class="w-full px-3 py-2 text-xs border border-gray-300 rounded-[8px] bg-white text-gray-800 font-semibold focus:outline-none focus:border-[#880000]">
+              </select>
+            </div>
+            <div>
+              <label for="availStartFilter" class="block text-[11px] font-bold text-gray-700 mb-1">Start Time (Optional)</label>
+              <select id="availStartFilter"
+                class="w-full px-3 py-2 text-xs border border-gray-300 rounded-[8px] bg-white text-gray-800 font-medium focus:outline-none focus:border-[#880000]">
+                <option value="">-- Any Start Time --</option>
+              </select>
+            </div>
+            <div>
+              <label for="availEndFilter" class="block text-[11px] font-bold text-gray-700 mb-1">End Time (Optional)</label>
+              <select id="availEndFilter"
+                class="w-full px-3 py-2 text-xs border border-gray-300 rounded-[8px] bg-white text-gray-800 font-medium focus:outline-none focus:border-[#880000]">
+                <option value="">-- Any End Time --</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex items-center justify-between lg:justify-end gap-2">
+            <span id="availFilterStatus" class="text-[11px] font-medium text-gray-600"></span>
+            <button type="button" id="btnClearTimeFilter"
+              class="px-3 py-2 text-xs font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-100 rounded-[8px] transition shrink-0">
+              Reset Time
+            </button>
+          </div>
         </div>
       </div>
 

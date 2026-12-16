@@ -138,6 +138,11 @@
     return `${y}-${m}-${d}`;
   }
 
+  function getCurrentMinutes() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+
   function getTodayAndTomorrowDates() {
     const dates = [];
     const now = new Date();
@@ -171,6 +176,12 @@
     byId: {},
     selectedRoom: null,
     editingReservationId: null,
+    availDate: '',
+    availStart: '',
+    availEnd: '',
+    allSchedules: [],
+    dayApprovedSlots: {},
+    facultyTaggedSlots: {},
     classSchedules: [],         // BLUE cards: will come from room_schedules later
     reservations: [],           // reservations of the selected room (today & tomorrow)
     facultyMap: {},             // faculty user_id -> full name
@@ -229,6 +240,9 @@
     state.profile = profile;
     state.role = normalizeRole(profile.role);
     state.canReserve = state.role === 'Student';
+
+    const facLegend = document.getElementById('facultyLegendItem');
+    if (facLegend) facLegend.classList.toggle('hidden', state.role !== 'Faculty');
 
     initProfileUI();
     renderNavbar(state.role);
@@ -383,6 +397,7 @@
 
   async function handleRoomsUpdate() {
     await loadRooms();
+    await loadDirectoryAvailability();
 
     if (state.selectedRoom) {
       const updated = state.byId[String(state.selectedRoom.id)];
@@ -420,9 +435,15 @@
   function scheduleTimetableRefresh() {
     clearTimeout(timetableRealtimeTimer);
     timetableRealtimeTimer = setTimeout(async () => {
-      if (!state.selectedRoom || !state.selectedRoom.active) return;
+      if (!state.selectedRoom || !state.selectedRoom.active) {
+        await loadDirectoryAvailability();
+        return;
+      }
       const ttOverlay = document.getElementById('timetableOverlay');
-      if (!ttOverlay || ttOverlay.classList.contains('hidden')) return;
+      if (!ttOverlay || ttOverlay.classList.contains('hidden')) {
+        await loadDirectoryAvailability();
+        return;
+      }
 
       await refreshReservations();
       renderWeeklyTimetable();
@@ -456,6 +477,13 @@
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'room_schedules' },
+          () => {
+            scheduleTimetableRefresh();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'schedule_cancellations' },
           () => {
             scheduleTimetableRefresh();
           }
@@ -693,6 +721,188 @@
       state.reservations = [];
       showToast('Could not load reservations: ' + (e.message || e));
     }
+    loadDirectoryAvailability().catch(() => {});
+  }
+
+  function populateAvailabilityFilterControls() {
+    const dateSel = document.getElementById('availDateFilter');
+    const startSel = document.getElementById('availStartFilter');
+    const endSel = document.getElementById('availEndFilter');
+    if (!dateSel || !startSel || !endSel) return;
+
+    const dates = getTodayAndTomorrowDates();
+    const prevDate = state.availDate;
+    dateSel.innerHTML = '';
+    dates.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.dateStr;
+      opt.textContent = `${d.dayName} • ${d.shortDate}${d.closed ? ' - Closed' : ''}`;
+      dateSel.appendChild(opt);
+    });
+
+    if (prevDate && dates.some(d => d.dateStr === prevDate)) {
+      state.availDate = prevDate;
+    } else {
+      const firstOpen = dates.find(d => !d.closed);
+      state.availDate = firstOpen ? firstOpen.dateStr : dates[0].dateStr;
+    }
+    dateSel.value = state.availDate;
+
+    if (startSel.options.length <= 1) {
+      for (let m = 7 * 60; m < 21 * 60; m += 30) {
+        const t = minutesToTime(m);
+        const opt = document.createElement('option');
+        opt.value = t;
+        opt.textContent = t;
+        startSel.appendChild(opt);
+      }
+    }
+    if (endSel.options.length <= 1) {
+      for (let m = 7 * 60 + 30; m <= 21 * 60; m += 30) {
+        const t = minutesToTime(m);
+        const opt = document.createElement('option');
+        opt.value = t;
+        opt.textContent = t;
+        endSel.appendChild(opt);
+      }
+    }
+  }
+
+  async function loadDirectoryAvailability() {
+    if (!state.availDate) return;
+    try {
+      const [slots, schedules, facultyResRows] = await Promise.all([
+        api.rooms.availability(state.availDate).catch(() => []),
+        api.schedules.list().catch(() => state.allSchedules),
+        state.role === 'Faculty'
+          ? api.reservations.list({ date_from: state.availDate, date_to: state.availDate }).catch(() => [])
+          : Promise.resolve([])
+      ]);
+
+      const grouped = {};
+      (slots || []).forEach(s => {
+        const key = String(s.room_id);
+        if (!grouped[key]) grouped[key] = [];
+        grouped[key].push({
+          startMinutes: sqlTimeToMinutes(s.start_time),
+          endMinutes: sqlTimeToMinutes(s.end_time)
+        });
+      });
+
+      const facGrouped = {};
+      (facultyResRows || []).forEach(r => {
+        const st = String(r.status || '').toLowerCase();
+        if (st !== 'pending' && st !== 'approved') return;
+        const key = String(r.room_id);
+        if (!facGrouped[key]) facGrouped[key] = [];
+        facGrouped[key].push({
+          startMinutes: sqlTimeToMinutes(r.start_time),
+          endMinutes: sqlTimeToMinutes(r.end_time),
+          status: st
+        });
+      });
+
+      state.dayApprovedSlots = grouped;
+      state.facultyTaggedSlots = facGrouped;
+      state.allSchedules = Array.isArray(schedules) ? schedules : [];
+    } catch (err) {
+      console.error('Could not load directory availability:', err);
+    }
+    renderFloors();
+  }
+
+  function getFacultyOwnScheduleForRoom(r) {
+    if (state.role !== 'Faculty' || !r || !r.active) {
+      return { hasOwn: false, hasClass: false, hasTagged: false };
+    }
+
+    const dateStr = state.availDate || getTodayString();
+    const dObj = new Date(dateStr + 'T00:00:00');
+    const dayIdx = dObj.getDay();
+    if (isNaN(dayIdx) || dayIdx === 0) {
+      return { hasOwn: false, hasClass: false, hasTagged: false };
+    }
+
+    const dayName = DAY_NAMES[dayIdx - 1];
+    const hasTimeFilter = !!(state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart));
+    const sMins = hasTimeFilter ? timeToMinutes(state.availStart) : 0;
+    const eMins = hasTimeFilter ? timeToMinutes(state.availEnd) : 24 * 60;
+
+    const hasClass = (state.allSchedules || []).some(c => {
+      if (String(c.room_id) !== String(r.id)) return false;
+      if (String(c.day_of_week || '').toLowerCase() !== dayName.toLowerCase()) return false;
+      const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateStr);
+      if (isCancelled) return false;
+      if (!hasTimeFilter) return true;
+      const cs = sqlTimeToMinutes(c.start_time);
+      const ce = sqlTimeToMinutes(c.end_time);
+      return cs < eMins && ce > sMins;
+    });
+
+    const hasTagged = (state.facultyTaggedSlots[String(r.id)] || []).some(res => {
+      if (!hasTimeFilter) return true;
+      return res.startMinutes < eMins && res.endMinutes > sMins;
+    });
+
+    return { hasOwn: hasClass || hasTagged, hasClass, hasTagged };
+  }
+
+  function getRoomAvailabilityForFilter(r) {
+    if (!r.active) {
+      return { status: 'inactive', reason: 'Inactive (Disabled by Admin)' };
+    }
+
+    const dateStr = state.availDate || getTodayString();
+    const dObj = new Date(dateStr + 'T00:00:00');
+    const dayIdx = dObj.getDay();
+    if (isNaN(dayIdx) || dayIdx === 0) {
+      return { status: 'full', reason: 'Closed on Sundays' };
+    }
+
+    const dayName = DAY_NAMES[dayIdx - 1];
+    const blocking = [...(state.dayApprovedSlots[String(r.id)] || [])];
+
+    (state.allSchedules || []).forEach(c => {
+      if (String(c.room_id) !== String(r.id)) return;
+      if (String(c.day_of_week || '').toLowerCase() !== dayName.toLowerCase()) return;
+      const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateStr);
+      if (isCancelled) return;
+      blocking.push({
+        startMinutes: sqlTimeToMinutes(c.start_time),
+        endMinutes: sqlTimeToMinutes(c.end_time)
+      });
+    });
+
+    const todayStr = getTodayString();
+    let earliestBookable = 7 * 60;
+    if (dateStr === todayStr) {
+      earliestBookable = getCurrentMinutes() + MIN_LEAD_MINUTES;
+    }
+
+    if (state.availStart && state.availEnd) {
+      const sMins = timeToMinutes(state.availStart);
+      const eMins = timeToMinutes(state.availEnd);
+      if (eMins > sMins) {
+        if (sMins < earliestBookable) {
+          return { status: 'occupied', reason: 'Unavailable (past 2-hour lead time)' };
+        }
+        const hasConflict = blocking.some(b => b.startMinutes < eMins && b.endMinutes > sMins);
+        if (hasConflict) {
+          return { status: 'occupied', reason: 'Occupied during selected time' };
+        }
+        return { status: 'available', reason: 'Available for selected time' };
+      }
+    }
+
+    const firstSlot = Math.max(7 * 60, Math.ceil(earliestBookable / 30) * 30);
+    for (let m = firstSlot; m <= 21 * 60 - 30; m += 30) {
+      const slotFree = !blocking.some(b => b.startMinutes < (m + 30) && b.endMinutes > m);
+      if (slotFree) {
+        return { status: 'available', reason: 'Available' };
+      }
+    }
+
+    return { status: 'full', reason: 'Fully Booked for this day' };
   }
 
   // ── Render Floor Manager Directory ───────────────────────────────────
@@ -716,6 +926,30 @@
     const totalEl = document.getElementById('totalRooms');
     if (totalEl) totalEl.textContent = 'Total: ' + matchingRooms.length + ' Rooms';
 
+    let availableCount = 0;
+    let facultyOwnCount = 0;
+    const availById = {};
+    const facOwnById = {};
+    matchingRooms.forEach(r => {
+      const av = getRoomAvailabilityForFilter(r);
+      const fo = getFacultyOwnScheduleForRoom(r);
+      availById[String(r.id)] = av;
+      facOwnById[String(r.id)] = fo;
+      if (av.status === 'available') availableCount++;
+      if (fo.hasOwn) facultyOwnCount++;
+    });
+
+    const statusSummaryEl = document.getElementById('availFilterStatus');
+    if (statusSummaryEl) {
+      const timePart = (state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart))
+        ? ` (${state.availStart} – ${state.availEnd})`
+        : '';
+      const facPart = (state.role === 'Faculty' && facultyOwnCount > 0)
+        ? ` • ${facultyOwnCount} with your schedule`
+        : '';
+      statusSummaryEl.textContent = `${availableCount} of ${matchingRooms.length} rooms available${timePart}${facPart}`;
+    }
+
     if (matchingRooms.length === 0) {
       floorsEl.innerHTML = `
         <div class="col-span-full p-8 text-center bg-gray-50 rounded-[12px] border border-gray-200 text-gray-500">
@@ -731,6 +965,7 @@
     floorNums.forEach(n => {
       const meta = floorMeta(n);
       const floorRooms = matchingRooms.filter(r => r.floor === n);
+      const floorAvailCount = floorRooms.filter(r => (availById[String(r.id)] || getRoomAvailabilityForFilter(r)).status === 'available').length;
 
       const col = document.createElement('div');
       col.className = 'floor';
@@ -738,7 +973,7 @@
         <div class="floor-head">
           <div>
             <strong>${esc(meta.name)}</strong>
-            <small>${esc(meta.sub)} (${floorRooms.length} Rooms)</small>
+            <small>${esc(meta.sub)} (${floorAvailCount}/${floorRooms.length} available rooms)</small>
           </div>
           <span class="lvl">L${n}</span>
         </div>
@@ -749,18 +984,27 @@
       floorRooms.forEach(r => {
         const b = document.createElement('button');
         b.type = 'button';
-        const isSel = state.selectedRoom && (String(state.selectedRoom.id) === String(r.id) || String(state.selectedRoom.number) === String(r.number));
-        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isSel ? ' selected' : '');
+        const avail = availById[String(r.id)] || getRoomAvailabilityForFilter(r);
+        const facOwn = facOwnById[String(r.id)] || getFacultyOwnScheduleForRoom(r);
+        const isFacultyMine = facOwn.hasOwn;
+        const isAvail = avail.status === 'available';
+        const isDisabled = !r.active || (avail.status === 'full' && !isFacultyMine);
+        const isSel = !isDisabled && state.selectedRoom && (String(state.selectedRoom.id) === String(r.id) || String(state.selectedRoom.number) === String(r.number));
+        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isFacultyMine ? ' faculty-mine-card' : '') + (isSel ? ' selected' : '') + (r.active && !isAvail && !isDisabled && !isFacultyMine ? ' opacity-65' : '');
         b.dataset.id = String(r.id);
         b.dataset.number = String(r.number);
-        b.dataset.gma = r.active ? 'full' : 'not available';
+        b.dataset.gma = isFacultyMine ? 'faculty-mine' : (isAvail ? 'full' : 'not available');
 
-        if (!r.active) {
-          // Inactive rooms are shown but cannot be opened or reserved
+        if (isDisabled) {
+          // Admin-inactive or fully booked rooms are shown but cannot be opened or reserved
           b.disabled = true;
-          b.title = `${displayName(r)}\nFloor: ${meta.name}\nType: ${roomTypeLabel(r.roomType)}\nStatus: Inactive / Unavailable (Cannot be reserved)`;
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}`;
+        } else if (isFacultyMine) {
+          const ownLabel = [facOwn.hasClass ? 'Assigned Class' : '', facOwn.hasTagged ? 'Tagged Reservation' : ''].filter(Boolean).join(' & ');
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nYour Schedule: ${ownLabel}\nStatus: ${avail.reason}\n\nClick to view timetable panel`;
+          b.addEventListener('click', () => selectRoom(r));
         } else {
-          b.title = `${displayName(r)}\nFloor: ${meta.name}\nType: ${roomTypeLabel(r.roomType)}\nStatus: Available\n\nClick to view timetable panel`;
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}\n\nClick to view timetable panel`;
           b.addEventListener('click', () => selectRoom(r));
         }
 
@@ -778,6 +1022,7 @@
   // ── Select Room & Launch Timetable Panel ─────────────────────────────────
   async function selectRoom(r) {
     if (!r || !r.active) return;
+    if (getRoomAvailabilityForFilter(r).status === 'full' && !getFacultyOwnScheduleForRoom(r).hasOwn) return;
     state.selectedRoom = r;
     state.mobileDayIndex = 0;
 
@@ -1504,7 +1749,7 @@
       const earliest = currentMins + MIN_LEAD_MINUTES;
       msg = earliest >= 21 * 60
         ? 'Too late for today: reservations must be requested at least 2 hours before the start time.'
-        : 'Too soon: reservations must be requested at least 2 hours before the start time. Earliest start today is ' + minutesToTime(earliest) + '.';
+        : 'Too late: reservations must be requested at least 2 hours before the start time. Earliest start today is ' + minutesToTime(earliest) + '.';
       isValid = false;
     } else if (eMins <= sMins) {
       type = 'bad';
@@ -1883,10 +2128,59 @@
       });
     }
 
+    const availDateEl = document.getElementById('availDateFilter');
+    const availStartEl = document.getElementById('availStartFilter');
+    const availEndEl = document.getElementById('availEndFilter');
+    const btnClearTimeFilter = document.getElementById('btnClearTimeFilter');
+
+    if (availDateEl) {
+      availDateEl.addEventListener('change', () => {
+        state.availDate = availDateEl.value;
+        loadDirectoryAvailability();
+      });
+    }
+    if (availStartEl) {
+      availStartEl.addEventListener('change', () => {
+        state.availStart = availStartEl.value;
+        if (state.availStart && availEndEl) {
+          const sMins = timeToMinutes(state.availStart);
+          const eMins = state.availEnd ? timeToMinutes(state.availEnd) : 0;
+          if (!state.availEnd || eMins <= sMins) {
+            state.availEnd = minutesToTime(Math.min(sMins + 60, 21 * 60));
+            availEndEl.value = state.availEnd;
+          }
+        } else if (!state.availStart && availEndEl) {
+          state.availEnd = '';
+          availEndEl.value = '';
+        }
+        renderFloors();
+      });
+    }
+    if (availEndEl) {
+      availEndEl.addEventListener('change', () => {
+        state.availEnd = availEndEl.value;
+        renderFloors();
+      });
+    }
+    if (btnClearTimeFilter) {
+      btnClearTimeFilter.addEventListener('click', () => {
+        state.availStart = '';
+        state.availEnd = '';
+        if (availStartEl) availStartEl.value = '';
+        if (availEndEl) availEndEl.value = '';
+        renderFloors();
+      });
+    }
+
     const btnReserve = document.getElementById('btnReserveTime');
     if (btnReserve) {
       btnReserve.addEventListener('click', () => {
-        openReservationModal('08:00 AM', '10:00 AM', getTodayString());
+        const prefDate = state.availDate || getTodayString();
+        const prefStart = state.availStart || '08:00 AM';
+        const prefEnd = (state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart))
+          ? state.availEnd
+          : '10:00 AM';
+        openReservationModal(prefStart, prefEnd, prefDate);
       });
     }
 
@@ -1984,10 +2278,24 @@
       });
 
       populateTimeDropdowns();
+      populateAvailabilityFilterControls();
       wireEvents();
       await loadRooms();
+      await loadDirectoryAvailability();
       await loadFacultyList();
       initRoomRealtimeSubscription();
+
+      // Periodic sync for time-based lead-time rollovers & cross-user RLS approvals
+      setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        populateAvailabilityFilterControls();
+        const ttOverlay = document.getElementById('timetableOverlay');
+        if (state.selectedRoom && state.selectedRoom.active && ttOverlay && !ttOverlay.classList.contains('hidden')) {
+          refreshReservations().then(() => renderWeeklyTimetable()).catch(() => {});
+        } else {
+          loadDirectoryAvailability();
+        }
+      }, 30000);
     } catch (err) {
       console.error('Browse rooms initialization error:', err);
       goToLogin(); // fail closed

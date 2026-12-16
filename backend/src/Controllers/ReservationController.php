@@ -207,6 +207,15 @@ class ReservationController
         Response::success($slots, 'Taken slots retrieved successfully.');
     }
 
+    /** GET /api/rooms/availability?date=YYYY-MM-DD */
+    public function roomsAvailability(Request $request): void
+    {
+        $user = $this->user($request);
+        $slots = $this->service->roomsAvailability($user, $request->getQuery('date'));
+
+        Response::success($slots, 'Rooms availability retrieved successfully.');
+    }
+
     private function user(Request $request): AuthenticatedUser
     {
         $user = $request->getUser();

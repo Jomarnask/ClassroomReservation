@@ -431,14 +431,19 @@
   // ── Render Schedule Table ───────────────────────────────────────────────
   function renderTable() {
     const tbody = document.getElementById('scheduleTableBody');
+    const mobileList = document.getElementById('scheduleMobileList');
     const emptyState = document.getElementById('emptyState');
     if (!tbody) return;
 
     tbody.innerHTML = '';
+    if (mobileList) mobileList.innerHTML = '';
 
     if (state.loading && state.schedules.length === 0) {
       emptyState?.classList.add('hidden');
       tbody.innerHTML = '<tr><td colspan="7" class="py-10 text-center text-gray-500 font-medium">Loading your schedule...</td></tr>';
+      if (mobileList) {
+        mobileList.innerHTML = '<div class="py-10 px-4 text-center text-xs text-gray-500 font-medium">Loading your schedule...</div>';
+      }
       return;
     }
 
@@ -477,6 +482,20 @@
       tr.className = 'hover:bg-gray-50/80 transition';
       const canCancel = (s.itemType === 'reservation' && s.status === 'approved')
         || (s.itemType === 'class' && !s.isCancelledNext && !!s.nextDate);
+      const cancelTitle = s.itemType === 'class' ? 'Cancel Class' : 'Cancel Reservation';
+      const cancelIcon = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 18L18 6M6 6l12 12"/></svg>';
+      const statusBadgeHtml = buildStatusBadge(s);
+
+      const actionButtonsHtml = `
+        <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(s.id)}">
+          Details
+        </button>
+        ${canCancel ? `
+          <button type="button" class="btn-cancel-sched-item p-1.5 text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[5px] transition inline-flex items-center justify-center" data-id="${esc(s.id)}" title="${cancelTitle}" aria-label="${cancelTitle}">
+            ${cancelIcon}
+          </button>
+        ` : ''}
+      `;
 
       tr.innerHTML = `
         <td class="py-4 px-4 sm:px-6 font-extrabold text-[#880000]">${esc(s.id)}</td>
@@ -496,22 +515,46 @@
           <div class="font-bold text-gray-900">${esc(s.requesterName)}</div>
           <div class="text-[11px] text-gray-500 font-medium">${esc(s.requesterDetails)}</div>
         </td>
-        <td class="py-4 px-4">${buildStatusBadge(s)}</td>
+        <td class="py-4 px-4">${statusBadgeHtml}</td>
         <td class="py-4 px-4 sm:px-6 text-right">
-          <div class="inline-flex flex-wrap items-center justify-end gap-1.5">
-          <button type="button" class="btn-view-details px-2.5 py-1 text-[11px] font-bold text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-[5px] transition" data-id="${esc(s.id)}">
-            Details
-          </button>
-          ${canCancel ? `
-            <button type="button" class="btn-cancel-sched-item px-2.5 py-1 text-[11px] font-bold text-rose-700 bg-rose-50 border border-rose-200 hover:bg-rose-100 rounded-[5px] transition" data-id="${esc(s.id)}">
-              ${s.itemType === 'class' ? 'Cancel Class' : 'Cancel'}
-            </button>
-          ` : ''}
+          <div class="inline-flex items-center justify-end gap-1.5 flex-nowrap">
+            ${actionButtonsHtml}
           </div>
         </td>
       `;
 
       tbody.appendChild(tr);
+
+      if (mobileList) {
+        const card = document.createElement('div');
+        card.className = 'p-4 space-y-2.5 bg-white hover:bg-gray-50/70 transition text-xs';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-extrabold text-[#880000]">${esc(s.id)}</span>
+            ${statusBadgeHtml}
+          </div>
+          <div>
+            <p class="font-bold text-gray-900 text-sm">${esc(s.subject || 'N/A')}</p>
+            <p class="text-[11px] text-gray-600 mt-0.5">${esc(s.roomName)} (Room ${esc(s.roomId)}) &bull; Section: ${esc(s.section)}</p>
+          </div>
+          <div class="grid grid-cols-2 gap-2 pt-1 text-[11px] text-gray-600">
+            <div>
+              <span class="block text-[10px] uppercase font-bold text-gray-400">Day &amp; Time</span>
+              <span class="font-semibold text-gray-800">${esc(s.dateLabel)}</span>
+              <span class="block">${esc(s.start)} – ${esc(s.end)}</span>
+            </div>
+            <div>
+              <span class="block text-[10px] uppercase font-bold text-gray-400">Requester</span>
+              <span class="font-semibold text-gray-800">${esc(s.requesterName)}</span>
+              <span class="block text-[10px] text-gray-500">${esc(s.requesterDetails)}</span>
+            </div>
+          </div>
+          <div class="pt-2 border-t border-gray-100 flex items-center justify-end gap-1.5">
+            ${actionButtonsHtml}
+          </div>
+        `;
+        mobileList.appendChild(card);
+      }
     });
 
     document.querySelectorAll('.btn-view-details').forEach(btn => {
@@ -689,12 +732,44 @@
     });
   }
 
+  // ── Realtime Subscription ───────────────────────────────────────────────
+  let schedRealtimeChannel = null;
+  let schedRealtimeTimer = null;
+
+  function scheduleReload() {
+    clearTimeout(schedRealtimeTimer);
+    schedRealtimeTimer = setTimeout(() => {
+      loadSchedule();
+    }, 350);
+  }
+
+  function initRealtime() {
+    if (!client || !client.channel) return;
+    try {
+      schedRealtimeChannel = client
+        .channel('faculty:schedule')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'room_schedules' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'schedule_cancellations' }, scheduleReload)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'room_reservations' }, scheduleReload)
+        .subscribe();
+    } catch (e) {
+      console.warn('[Realtime] Failed to subscribe on schedule page:', e);
+    }
+  }
+
   // ── Initialization ──────────────────────────────────────────────────────
   async function init() {
     const ok = await guard();
     if (!ok) return;
     wireEvents();
     await loadSchedule();
+    initRealtime();
+
+    setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadSchedule();
+      }
+    }, 30000);
   }
 
   if (document.readyState === 'loading') {
