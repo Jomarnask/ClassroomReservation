@@ -120,6 +120,43 @@
     return null;
   }
 
+  // Soonest class first: compare the next date, then the start time.
+  // Classes with no next date (for example Sunday) go to the bottom.
+  function compareClassesSoonestFirst(a, b) {
+    const key = c => (c.date || '9999-12-31') + ' ' + String(c.startRaw || '').slice(0, 5);
+    return key(a).localeCompare(key(b)) || (a.dbId - b.dbId);
+  }
+
+  // "All" filter: reservations and classes mixed, soonest date and time first.
+  // Reservations that already finished go to the bottom (most recent first).
+  // Classes with no next date (for example Sunday) sit just above those.
+  function sortAllSoonestFirst(items) {
+    const nowDate = new Date();
+    const todayYmd = nowDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const [nh, nm] = nowDate.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Manila', hour12: false, hour: '2-digit', minute: '2-digit'
+    }).split(':').map(Number);
+    const nowMins = nh * 60 + nm;
+
+    const mins = t => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(String(t || ''));
+      return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : 0;
+    };
+    const key = r => r.date + ' ' + String(r.startRaw || '').slice(0, 5);
+    const byTypeThenId = (a, b) =>
+      (a.itemType === b.itemType ? 0 : (a.itemType === 'class' ? 1 : -1)) || (a.dbId - b.dbId);
+    const isPast = r => r.itemType !== 'class' && r.date
+      && (r.date < todayYmd || (r.date === todayYmd && mins(r.endRaw) <= nowMins));
+
+    const upcoming = items.filter(r => r.date && !isPast(r))
+      .sort((a, b) => key(a).localeCompare(key(b)) || byTypeThenId(a, b));
+    const noDate = items.filter(r => !r.date).sort(byTypeThenId);
+    const past = items.filter(isPast)
+      .sort((a, b) => key(b).localeCompare(key(a)) || byTypeThenId(b, a));
+
+    return upcoming.concat(noDate, past);
+  }
+
   // ── Load Data From PHP API ──────────────────────────────────────────────
   async function loadReservations() {
     if (!client || !state.user) return;
@@ -153,7 +190,9 @@
           roomName: r.room_name || ('Room ' + (r.room_number || r.room_id)),
           date: r.reservation_date,
           start: formatTime(r.start_time),
+          startRaw: r.start_time,
           end: formatTime(r.end_time),
+          endRaw: r.end_time,
           subject: r.subject,
           faculty: r.faculty_name || '',
           classBooking: r.class_booking === true,
@@ -180,6 +219,7 @@
           day: c.day_of_week,
           date: nextDate,
           start: formatTime(c.start_time),
+          startRaw: c.start_time,
           end: formatTime(c.end_time),
           subject: [c.subject_code, c.subject_title].filter(Boolean).join(' - '),
           faculty: c.faculty_name || '',
@@ -189,6 +229,9 @@
           rejectionReason: cancelHit ? (cancelHit.remarks || '') : ''
         };
       });
+
+      // Show the soonest upcoming class on top
+      state.classes.sort(compareClassesSoonestFirst);
     } catch (err) {
       console.error('Failed to load reservations:', err);
       state.reservations = [];
@@ -371,7 +414,7 @@
       ? state.classes
       : (filter === 'all' ? [...state.reservations, ...state.classes] : state.reservations);
 
-    const filtered = pool.filter(r => {
+    const filtered = (filter === 'all' ? sortAllSoonestFirst(pool) : pool).filter(r => {
       const status = String(r.status).toLowerCase();
 
       // Status Filter

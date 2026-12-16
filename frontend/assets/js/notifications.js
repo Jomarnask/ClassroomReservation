@@ -32,6 +32,7 @@
     open: false,
     loaded: false,
     failed: false,
+    role: '',          // 'student' | 'admin' | 'faculty' (filled in after sign-in)
     timer: null
   };
 
@@ -62,6 +63,33 @@
   // Only ever follow our own pages (no absolute URLs, no scripts)
   function safeLink(url) {
     return /^[A-Za-z0-9_-]+\.html(#[\w-]*)?$/.test(String(url || '')) ? url : '';
+  }
+
+  // Notifications that point to a personal page open a different page for each role:
+  // student -> my-reservations.html, admin -> all-reservations.html, faculty -> schedule.html
+  const ROLE_HOME = {
+    student: 'my-reservations.html',
+    admin: 'all-reservations.html',
+    faculty: 'schedule.html'
+  };
+  const ROLE_ROUTED_PAGES = ['my-reservations.html', 'schedule.html'];
+
+  function normalizeRole(role) {
+    const r = String(role || '').trim().toLowerCase();
+    if (r.includes('admin')) return 'admin';
+    if (r === 'faculty') return 'faculty';
+    if (r === 'student') return 'student';
+    return '';
+  }
+
+  function resolveLink(link) {
+    if (!link) return '';
+    const hashAt = link.indexOf('#');
+    const page = hashAt === -1 ? link : link.slice(0, hashAt);
+    const hash = hashAt === -1 ? '' : link.slice(hashAt);
+    const home = ROLE_HOME[state.role];
+    if (home && ROLE_ROUTED_PAGES.includes(page)) return home + hash;
+    return link;
   }
 
   // ── Styles (self-contained, so it looks the same on every page) ─────────
@@ -203,7 +231,7 @@
     }
 
     els.list.innerHTML = state.items.map(n => {
-      const link = safeLink(n.link_url);
+      const link = resolveLink(safeLink(n.link_url));
       const linkText = LINK_TEXT[link] || 'Open';
       return `
         <li>
@@ -253,6 +281,18 @@
     }
     state.loaded = true;
     render();
+  }
+
+  // Who is signed in? (GET /api/me). Until this answers, links keep their original page.
+  async function loadRole() {
+    if (!window.api || !window.api.request) return;
+    try {
+      const profile = await window.api.request('/api/me');
+      state.role = normalizeRole(profile && profile.role);
+      render();
+    } catch (err) {
+      console.warn('Notification role could not be loaded:', err.message || err);
+    }
   }
 
   async function markOneRead(id) {
@@ -321,7 +361,7 @@
       if (!row) return;
       e.preventDefault();
 
-      const href = row.getAttribute('href');
+      const href = resolveLink(row.getAttribute('href'));
       await markOneRead(row.getAttribute('data-id'));
 
       if (href && href !== '#') window.location.href = href;
@@ -405,6 +445,7 @@
 
     render();
     wireEvents();
+    loadRole();
     refresh();
     initNotificationsRealtime();
 

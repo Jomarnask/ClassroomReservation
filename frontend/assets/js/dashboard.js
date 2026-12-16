@@ -497,7 +497,6 @@
     setText('adminPendingReqCount', data.pending_reservations.count);
     setText('adminPendingReqLabel', data.pending_reservations.count > 0 ? 'Needs a decision' : 'All clear');
     setText('adminTodayCount', data.today_bookings.approved);
-    setText('adminTodayLabel', data.today_bookings.pending + ' pending');
     setText('totalRoomsCount', data.rooms.total);
     setText('activeRoomsLabel', data.rooms.active + ' Active');
     setText('pendingApprovalsCount', data.pending_users);
@@ -537,7 +536,7 @@
       // Nothing loaded yet: replace the "..." placeholders so they do not look stuck
       if (!State.adminDashboard) {
         ['adminPendingReqCount', 'adminTodayCount', 'totalRoomsCount', 'pendingApprovalsCount'].forEach(id => setText(id, '-'));
-        ['adminPendingReqLabel', 'adminTodayLabel', 'activeRoomsLabel', 'pendingApprovalsLabel'].forEach(id => setText(id, 'Unavailable'));
+        ['adminPendingReqLabel', 'activeRoomsLabel', 'pendingApprovalsLabel'].forEach(id => setText(id, 'Unavailable'));
       }
     }
   }
@@ -1355,7 +1354,6 @@
             <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">Today's Bookings</p>
             <div class="flex items-baseline gap-2 mt-1">
               <span id="adminTodayCount" class="text-3xl font-extrabold text-[#111111]">&hellip;</span>
-              <span id="adminTodayLabel" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-[3px] border border-emerald-200">Loading</span>
             </div>
             <p class="text-xs text-gray-500 mt-2">Approved for today</p>
           </div>
@@ -1369,7 +1367,7 @@
               <span id="activeRoomsLabel" class="text-xs font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-[3px] border border-emerald-200">Loading</span>
             </div>
             <a href="room-management.html" class="inline-flex items-center gap-1 text-xs font-semibold text-[#880000] hover:underline mt-2">
-              <span>View Inventory Directory</span>
+              <span>Manage Rooms</span>
               <span class="text-sm font-bold">&rarr;</span>
             </a>
           </div>
