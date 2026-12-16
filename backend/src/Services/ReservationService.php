@@ -91,6 +91,19 @@ class ReservationService
         });
     }
 
+    public function roomsAvailability(AuthenticatedUser $user, ?string $date): array
+    {
+        $targetDate = ($date !== null && trim($date) !== '')
+            ? $this->parseDate($date, 'date')
+            : (new DateTimeImmutable('today'))->format('Y-m-d');
+
+        return $this->run($user, function (PDO $pdo) use ($user, $targetDate) {
+            $this->assertActiveAccount($pdo, $user);
+
+            return $this->repository->allRoomsApprovedSlots($pdo, $targetDate);
+        });
+    }
+
     // ------------------------------------------------------------------
     // Commands
     // ------------------------------------------------------------------

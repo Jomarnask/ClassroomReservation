@@ -43,6 +43,8 @@ $router->get('/api/admin/dashboard', [AdminDashboardController::class, 'index'],
 // 4. Rooms API (Protected)
 $router->get('/api/rooms', [RoomController::class, 'index'], [$authMiddleware]);
 
+$router->get('/api/rooms/availability', [ReservationController::class, 'roomsAvailability'], [$authMiddleware]);
+
 $router->get('/api/rooms/{roomId}', [RoomController::class, 'show'], [$authMiddleware]);
 
 $router->post('/api/rooms', [RoomController::class, 'store'], [$authMiddleware]);

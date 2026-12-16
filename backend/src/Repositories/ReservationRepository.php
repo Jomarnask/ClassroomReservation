@@ -451,4 +451,28 @@ class ReservationRepository
 
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
+
+    /** Approved reservation slots across all active rooms for a single date. */
+    public function allRoomsApprovedSlots(PDO $pdo, string $date): array
+    {
+        $stmt = $pdo->prepare("
+            SELECT
+                rm.room_id,
+                t.reservation_date,
+                t.start_time,
+                t.end_time,
+                t.status::text AS status
+            FROM public.rooms rm
+            CROSS JOIN LATERAL public.get_taken_slots(
+                rm.room_id,
+                CAST(:the_date AS date),
+                CAST(:the_date AS date)
+            ) t
+            WHERE rm.is_active = TRUE
+              AND t.status::text = 'approved'
+        ");
+        $stmt->execute(['the_date' => $date]);
+
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 }

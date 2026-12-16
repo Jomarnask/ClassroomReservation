@@ -138,6 +138,11 @@
     return `${y}-${m}-${d}`;
   }
 
+  function getCurrentMinutes() {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  }
+
   function getTodayAndTomorrowDates() {
     const dates = [];
     const now = new Date();
@@ -171,6 +176,11 @@
     byId: {},
     selectedRoom: null,
     editingReservationId: null,
+    availDate: '',
+    availStart: '',
+    availEnd: '',
+    allSchedules: [],
+    dayApprovedSlots: {},
     classSchedules: [],         // BLUE cards: will come from room_schedules later
     reservations: [],           // reservations of the selected room (today & tomorrow)
     facultyMap: {},             // faculty user_id -> full name
@@ -383,6 +393,7 @@
 
   async function handleRoomsUpdate() {
     await loadRooms();
+    await loadDirectoryAvailability();
 
     if (state.selectedRoom) {
       const updated = state.byId[String(state.selectedRoom.id)];
@@ -420,9 +431,15 @@
   function scheduleTimetableRefresh() {
     clearTimeout(timetableRealtimeTimer);
     timetableRealtimeTimer = setTimeout(async () => {
-      if (!state.selectedRoom || !state.selectedRoom.active) return;
+      if (!state.selectedRoom || !state.selectedRoom.active) {
+        await loadDirectoryAvailability();
+        return;
+      }
       const ttOverlay = document.getElementById('timetableOverlay');
-      if (!ttOverlay || ttOverlay.classList.contains('hidden')) return;
+      if (!ttOverlay || ttOverlay.classList.contains('hidden')) {
+        await loadDirectoryAvailability();
+        return;
+      }
 
       await refreshReservations();
       renderWeeklyTimetable();
@@ -456,6 +473,13 @@
         .on(
           'postgres_changes',
           { event: '*', schema: 'public', table: 'room_schedules' },
+          () => {
+            scheduleTimetableRefresh();
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'schedule_cancellations' },
           () => {
             scheduleTimetableRefresh();
           }
@@ -693,6 +717,136 @@
       state.reservations = [];
       showToast('Could not load reservations: ' + (e.message || e));
     }
+    loadDirectoryAvailability().catch(() => {});
+  }
+
+  function populateAvailabilityFilterControls() {
+    const dateSel = document.getElementById('availDateFilter');
+    const startSel = document.getElementById('availStartFilter');
+    const endSel = document.getElementById('availEndFilter');
+    if (!dateSel || !startSel || !endSel) return;
+
+    const dates = getTodayAndTomorrowDates();
+    const prevDate = state.availDate;
+    dateSel.innerHTML = '';
+    dates.forEach(d => {
+      const opt = document.createElement('option');
+      opt.value = d.dateStr;
+      opt.textContent = `${d.dayName} • ${d.shortDate}${d.closed ? ' - Closed' : ''}`;
+      dateSel.appendChild(opt);
+    });
+
+    if (prevDate && dates.some(d => d.dateStr === prevDate)) {
+      state.availDate = prevDate;
+    } else {
+      const firstOpen = dates.find(d => !d.closed);
+      state.availDate = firstOpen ? firstOpen.dateStr : dates[0].dateStr;
+    }
+    dateSel.value = state.availDate;
+
+    if (startSel.options.length <= 1) {
+      for (let m = 7 * 60; m < 21 * 60; m += 30) {
+        const t = minutesToTime(m);
+        const opt = document.createElement('option');
+        opt.value = t;
+        opt.textContent = t;
+        startSel.appendChild(opt);
+      }
+    }
+    if (endSel.options.length <= 1) {
+      for (let m = 7 * 60 + 30; m <= 21 * 60; m += 30) {
+        const t = minutesToTime(m);
+        const opt = document.createElement('option');
+        opt.value = t;
+        opt.textContent = t;
+        endSel.appendChild(opt);
+      }
+    }
+  }
+
+  async function loadDirectoryAvailability() {
+    if (!state.availDate) return;
+    try {
+      const [slots, schedules] = await Promise.all([
+        api.rooms.availability(state.availDate).catch(() => []),
+        api.schedules.list().catch(() => state.allSchedules)
+      ]);
+
+      const grouped = {};
+      (slots || []).forEach(s => {
+        const key = String(s.room_id);
+        if (!grouped[key]) grouped[key] = [];
+        grouped[key].push({
+          startMinutes: sqlTimeToMinutes(s.start_time),
+          endMinutes: sqlTimeToMinutes(s.end_time)
+        });
+      });
+
+      state.dayApprovedSlots = grouped;
+      state.allSchedules = Array.isArray(schedules) ? schedules : [];
+    } catch (err) {
+      console.error('Could not load directory availability:', err);
+    }
+    renderFloors();
+  }
+
+  function getRoomAvailabilityForFilter(r) {
+    if (!r.active) {
+      return { status: 'inactive', reason: 'Inactive (Disabled by Admin)' };
+    }
+
+    const dateStr = state.availDate || getTodayString();
+    const dObj = new Date(dateStr + 'T00:00:00');
+    const dayIdx = dObj.getDay();
+    if (isNaN(dayIdx) || dayIdx === 0) {
+      return { status: 'full', reason: 'Closed on Sundays' };
+    }
+
+    const dayName = DAY_NAMES[dayIdx - 1];
+    const blocking = [...(state.dayApprovedSlots[String(r.id)] || [])];
+
+    (state.allSchedules || []).forEach(c => {
+      if (String(c.room_id) !== String(r.id)) return;
+      if (String(c.day_of_week || '').toLowerCase() !== dayName.toLowerCase()) return;
+      const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateStr);
+      if (isCancelled) return;
+      blocking.push({
+        startMinutes: sqlTimeToMinutes(c.start_time),
+        endMinutes: sqlTimeToMinutes(c.end_time)
+      });
+    });
+
+    const todayStr = getTodayString();
+    let earliestBookable = 7 * 60;
+    if (dateStr === todayStr) {
+      const nowMins = getCurrentMinutes();
+      earliestBookable = state.role === 'Student' ? nowMins + 120 : nowMins;
+    }
+
+    if (state.availStart && state.availEnd) {
+      const sMins = timeToMinutes(state.availStart);
+      const eMins = timeToMinutes(state.availEnd);
+      if (eMins > sMins) {
+        if (sMins < earliestBookable) {
+          return { status: 'occupied', reason: 'Unavailable (past 2-hour lead time)' };
+        }
+        const hasConflict = blocking.some(b => b.startMinutes < eMins && b.endMinutes > sMins);
+        if (hasConflict) {
+          return { status: 'occupied', reason: 'Occupied during selected time' };
+        }
+        return { status: 'available', reason: 'Available for selected time' };
+      }
+    }
+
+    const firstSlot = Math.max(7 * 60, Math.ceil(earliestBookable / 30) * 30);
+    for (let m = firstSlot; m <= 21 * 60 - 30; m += 30) {
+      const slotFree = !blocking.some(b => b.startMinutes < (m + 30) && b.endMinutes > m);
+      if (slotFree) {
+        return { status: 'available', reason: 'Available' };
+      }
+    }
+
+    return { status: 'full', reason: 'Fully Booked for this day' };
   }
 
   // ── Render Floor Manager Directory ───────────────────────────────────
@@ -715,6 +869,22 @@
 
     const totalEl = document.getElementById('totalRooms');
     if (totalEl) totalEl.textContent = 'Total: ' + matchingRooms.length + ' Rooms';
+
+    let availableCount = 0;
+    const availById = {};
+    matchingRooms.forEach(r => {
+      const av = getRoomAvailabilityForFilter(r);
+      availById[String(r.id)] = av;
+      if (av.status === 'available') availableCount++;
+    });
+
+    const statusSummaryEl = document.getElementById('availFilterStatus');
+    if (statusSummaryEl) {
+      const timePart = (state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart))
+        ? ` (${state.availStart} – ${state.availEnd})`
+        : '';
+      statusSummaryEl.textContent = `${availableCount} of ${matchingRooms.length} rooms available${timePart}`;
+    }
 
     if (matchingRooms.length === 0) {
       floorsEl.innerHTML = `
@@ -749,18 +919,21 @@
       floorRooms.forEach(r => {
         const b = document.createElement('button');
         b.type = 'button';
-        const isSel = state.selectedRoom && (String(state.selectedRoom.id) === String(r.id) || String(state.selectedRoom.number) === String(r.number));
-        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isSel ? ' selected' : '');
+        const avail = availById[String(r.id)] || getRoomAvailabilityForFilter(r);
+        const isAvail = avail.status === 'available';
+        const isDisabled = !r.active || avail.status === 'full';
+        const isSel = !isDisabled && state.selectedRoom && (String(state.selectedRoom.id) === String(r.id) || String(state.selectedRoom.number) === String(r.number));
+        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isSel ? ' selected' : '') + (r.active && !isAvail && !isDisabled ? ' opacity-65' : '');
         b.dataset.id = String(r.id);
         b.dataset.number = String(r.number);
-        b.dataset.gma = r.active ? 'full' : 'not available';
+        b.dataset.gma = isAvail ? 'full' : 'not available';
 
-        if (!r.active) {
-          // Inactive rooms are shown but cannot be opened or reserved
+        if (isDisabled) {
+          // Admin-inactive or fully booked rooms are shown but cannot be opened or reserved
           b.disabled = true;
-          b.title = `${displayName(r)}\nFloor: ${meta.name}\nType: ${roomTypeLabel(r.roomType)}\nStatus: Inactive / Unavailable (Cannot be reserved)`;
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}`;
         } else {
-          b.title = `${displayName(r)}\nFloor: ${meta.name}\nType: ${roomTypeLabel(r.roomType)}\nStatus: Available\n\nClick to view timetable panel`;
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}\n\nClick to view timetable panel`;
           b.addEventListener('click', () => selectRoom(r));
         }
 
@@ -778,6 +951,7 @@
   // ── Select Room & Launch Timetable Panel ─────────────────────────────────
   async function selectRoom(r) {
     if (!r || !r.active) return;
+    if (getRoomAvailabilityForFilter(r).status === 'full') return;
     state.selectedRoom = r;
     state.mobileDayIndex = 0;
 
@@ -1883,10 +2057,59 @@
       });
     }
 
+    const availDateEl = document.getElementById('availDateFilter');
+    const availStartEl = document.getElementById('availStartFilter');
+    const availEndEl = document.getElementById('availEndFilter');
+    const btnClearTimeFilter = document.getElementById('btnClearTimeFilter');
+
+    if (availDateEl) {
+      availDateEl.addEventListener('change', () => {
+        state.availDate = availDateEl.value;
+        loadDirectoryAvailability();
+      });
+    }
+    if (availStartEl) {
+      availStartEl.addEventListener('change', () => {
+        state.availStart = availStartEl.value;
+        if (state.availStart && availEndEl) {
+          const sMins = timeToMinutes(state.availStart);
+          const eMins = state.availEnd ? timeToMinutes(state.availEnd) : 0;
+          if (!state.availEnd || eMins <= sMins) {
+            state.availEnd = minutesToTime(Math.min(sMins + 60, 21 * 60));
+            availEndEl.value = state.availEnd;
+          }
+        } else if (!state.availStart && availEndEl) {
+          state.availEnd = '';
+          availEndEl.value = '';
+        }
+        renderFloors();
+      });
+    }
+    if (availEndEl) {
+      availEndEl.addEventListener('change', () => {
+        state.availEnd = availEndEl.value;
+        renderFloors();
+      });
+    }
+    if (btnClearTimeFilter) {
+      btnClearTimeFilter.addEventListener('click', () => {
+        state.availStart = '';
+        state.availEnd = '';
+        if (availStartEl) availStartEl.value = '';
+        if (availEndEl) availEndEl.value = '';
+        renderFloors();
+      });
+    }
+
     const btnReserve = document.getElementById('btnReserveTime');
     if (btnReserve) {
       btnReserve.addEventListener('click', () => {
-        openReservationModal('08:00 AM', '10:00 AM', getTodayString());
+        const prefDate = state.availDate || getTodayString();
+        const prefStart = state.availStart || '08:00 AM';
+        const prefEnd = (state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart))
+          ? state.availEnd
+          : '10:00 AM';
+        openReservationModal(prefStart, prefEnd, prefDate);
       });
     }
 
@@ -1984,10 +2207,24 @@
       });
 
       populateTimeDropdowns();
+      populateAvailabilityFilterControls();
       wireEvents();
       await loadRooms();
+      await loadDirectoryAvailability();
       await loadFacultyList();
       initRoomRealtimeSubscription();
+
+      // Periodic sync for time-based lead-time rollovers & cross-user RLS approvals
+      setInterval(() => {
+        if (document.visibilityState !== 'visible') return;
+        populateAvailabilityFilterControls();
+        const ttOverlay = document.getElementById('timetableOverlay');
+        if (state.selectedRoom && state.selectedRoom.active && ttOverlay && !ttOverlay.classList.contains('hidden')) {
+          refreshReservations().then(() => renderWeeklyTimetable()).catch(() => {});
+        } else {
+          loadDirectoryAvailability();
+        }
+      }, 30000);
     } catch (err) {
       console.error('Browse rooms initialization error:', err);
       goToLogin(); // fail closed
