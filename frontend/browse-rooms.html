@@ -65,6 +65,21 @@
       transform: translateY(-2px);
     }
 
+    .room[data-gma="faculty-mine"] .badge {
+      background: #2563eb;
+    }
+
+    .room.faculty-mine-card {
+      border-color: #93c5fd;
+      background-color: #eff6ff;
+      color: #1e40af;
+    }
+
+    .room.faculty-mine-card:hover {
+      border-color: #2563eb;
+      box-shadow: 0 4px 12px rgba(37, 99, 235, 0.16);
+    }
+
     /* INACTIVE / UNAVAILABLE ROOM STYLES (RED DOT ROOMS) */
     .room:disabled,
     .room[disabled] {
@@ -667,6 +682,8 @@
         </div>
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex flex-wrap items-center gap-3 text-xs text-gray-600 mr-2">
+            <span id="facultyLegendItem" class="hidden inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#2563eb]"></span>
+              Your Class / Tagged</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#22c55e]"></span>
               Available</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-[#ef4444]"></span>

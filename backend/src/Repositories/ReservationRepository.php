@@ -452,7 +452,7 @@ class ReservationRepository
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
     }
 
-    /** Approved reservation slots across all active rooms for a single date. */
+    /** Approved reservations + uncancelled scheduled classes across all active rooms for a single date. */
     public function allRoomsApprovedSlots(PDO $pdo, string $date): array
     {
         $stmt = $pdo->prepare("
@@ -470,6 +470,26 @@ class ReservationRepository
             ) t
             WHERE rm.is_active = TRUE
               AND t.status::text = 'approved'
+
+            UNION ALL
+
+            SELECT
+                s.room_id,
+                CAST(:the_date AS date) AS reservation_date,
+                s.start_time,
+                s.end_time,
+                'class'::text AS status
+            FROM public.room_schedules s
+            INNER JOIN public.rooms rm ON rm.room_id = s.room_id
+            WHERE rm.is_active = TRUE
+              AND s.is_active = TRUE
+              AND LOWER(s.day_of_week) = LOWER(TRIM(to_char(CAST(:the_date AS date), 'FMDay')))
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM public.schedule_cancellations sc
+                  WHERE sc.schedule_id = s.schedule_id
+                    AND sc.cancelled_date = CAST(:the_date AS date)
+              )
         ");
         $stmt->execute(['the_date' => $date]);
 

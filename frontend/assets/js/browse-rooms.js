@@ -181,6 +181,7 @@
     availEnd: '',
     allSchedules: [],
     dayApprovedSlots: {},
+    facultyTaggedSlots: {},
     classSchedules: [],         // BLUE cards: will come from room_schedules later
     reservations: [],           // reservations of the selected room (today & tomorrow)
     facultyMap: {},             // faculty user_id -> full name
@@ -239,6 +240,9 @@
     state.profile = profile;
     state.role = normalizeRole(profile.role);
     state.canReserve = state.role === 'Student';
+
+    const facLegend = document.getElementById('facultyLegendItem');
+    if (facLegend) facLegend.classList.toggle('hidden', state.role !== 'Faculty');
 
     initProfileUI();
     renderNavbar(state.role);
@@ -767,9 +771,12 @@
   async function loadDirectoryAvailability() {
     if (!state.availDate) return;
     try {
-      const [slots, schedules] = await Promise.all([
+      const [slots, schedules, facultyResRows] = await Promise.all([
         api.rooms.availability(state.availDate).catch(() => []),
-        api.schedules.list().catch(() => state.allSchedules)
+        api.schedules.list().catch(() => state.allSchedules),
+        state.role === 'Faculty'
+          ? api.reservations.list({ date_from: state.availDate, date_to: state.availDate }).catch(() => [])
+          : Promise.resolve([])
       ]);
 
       const grouped = {};
@@ -782,12 +789,62 @@
         });
       });
 
+      const facGrouped = {};
+      (facultyResRows || []).forEach(r => {
+        const st = String(r.status || '').toLowerCase();
+        if (st !== 'pending' && st !== 'approved') return;
+        const key = String(r.room_id);
+        if (!facGrouped[key]) facGrouped[key] = [];
+        facGrouped[key].push({
+          startMinutes: sqlTimeToMinutes(r.start_time),
+          endMinutes: sqlTimeToMinutes(r.end_time),
+          status: st
+        });
+      });
+
       state.dayApprovedSlots = grouped;
+      state.facultyTaggedSlots = facGrouped;
       state.allSchedules = Array.isArray(schedules) ? schedules : [];
     } catch (err) {
       console.error('Could not load directory availability:', err);
     }
     renderFloors();
+  }
+
+  function getFacultyOwnScheduleForRoom(r) {
+    if (state.role !== 'Faculty' || !r || !r.active) {
+      return { hasOwn: false, hasClass: false, hasTagged: false };
+    }
+
+    const dateStr = state.availDate || getTodayString();
+    const dObj = new Date(dateStr + 'T00:00:00');
+    const dayIdx = dObj.getDay();
+    if (isNaN(dayIdx) || dayIdx === 0) {
+      return { hasOwn: false, hasClass: false, hasTagged: false };
+    }
+
+    const dayName = DAY_NAMES[dayIdx - 1];
+    const hasTimeFilter = !!(state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart));
+    const sMins = hasTimeFilter ? timeToMinutes(state.availStart) : 0;
+    const eMins = hasTimeFilter ? timeToMinutes(state.availEnd) : 24 * 60;
+
+    const hasClass = (state.allSchedules || []).some(c => {
+      if (String(c.room_id) !== String(r.id)) return false;
+      if (String(c.day_of_week || '').toLowerCase() !== dayName.toLowerCase()) return false;
+      const isCancelled = (c.cancellations || []).some(x => String(x.cancelled_date).slice(0, 10) === dateStr);
+      if (isCancelled) return false;
+      if (!hasTimeFilter) return true;
+      const cs = sqlTimeToMinutes(c.start_time);
+      const ce = sqlTimeToMinutes(c.end_time);
+      return cs < eMins && ce > sMins;
+    });
+
+    const hasTagged = (state.facultyTaggedSlots[String(r.id)] || []).some(res => {
+      if (!hasTimeFilter) return true;
+      return res.startMinutes < eMins && res.endMinutes > sMins;
+    });
+
+    return { hasOwn: hasClass || hasTagged, hasClass, hasTagged };
   }
 
   function getRoomAvailabilityForFilter(r) {
@@ -819,8 +876,7 @@
     const todayStr = getTodayString();
     let earliestBookable = 7 * 60;
     if (dateStr === todayStr) {
-      const nowMins = getCurrentMinutes();
-      earliestBookable = state.role === 'Student' ? nowMins + 120 : nowMins;
+      earliestBookable = getCurrentMinutes() + MIN_LEAD_MINUTES;
     }
 
     if (state.availStart && state.availEnd) {
@@ -871,11 +927,16 @@
     if (totalEl) totalEl.textContent = 'Total: ' + matchingRooms.length + ' Rooms';
 
     let availableCount = 0;
+    let facultyOwnCount = 0;
     const availById = {};
+    const facOwnById = {};
     matchingRooms.forEach(r => {
       const av = getRoomAvailabilityForFilter(r);
+      const fo = getFacultyOwnScheduleForRoom(r);
       availById[String(r.id)] = av;
+      facOwnById[String(r.id)] = fo;
       if (av.status === 'available') availableCount++;
+      if (fo.hasOwn) facultyOwnCount++;
     });
 
     const statusSummaryEl = document.getElementById('availFilterStatus');
@@ -883,7 +944,10 @@
       const timePart = (state.availStart && state.availEnd && timeToMinutes(state.availEnd) > timeToMinutes(state.availStart))
         ? ` (${state.availStart} – ${state.availEnd})`
         : '';
-      statusSummaryEl.textContent = `${availableCount} of ${matchingRooms.length} rooms available${timePart}`;
+      const facPart = (state.role === 'Faculty' && facultyOwnCount > 0)
+        ? ` • ${facultyOwnCount} with your schedule`
+        : '';
+      statusSummaryEl.textContent = `${availableCount} of ${matchingRooms.length} rooms available${timePart}${facPart}`;
     }
 
     if (matchingRooms.length === 0) {
@@ -901,6 +965,7 @@
     floorNums.forEach(n => {
       const meta = floorMeta(n);
       const floorRooms = matchingRooms.filter(r => r.floor === n);
+      const floorAvailCount = floorRooms.filter(r => (availById[String(r.id)] || getRoomAvailabilityForFilter(r)).status === 'available').length;
 
       const col = document.createElement('div');
       col.className = 'floor';
@@ -908,7 +973,7 @@
         <div class="floor-head">
           <div>
             <strong>${esc(meta.name)}</strong>
-            <small>${esc(meta.sub)} (${floorRooms.length} Rooms)</small>
+            <small>${esc(meta.sub)} (${floorAvailCount}/${floorRooms.length} available rooms)</small>
           </div>
           <span class="lvl">L${n}</span>
         </div>
@@ -920,18 +985,24 @@
         const b = document.createElement('button');
         b.type = 'button';
         const avail = availById[String(r.id)] || getRoomAvailabilityForFilter(r);
+        const facOwn = facOwnById[String(r.id)] || getFacultyOwnScheduleForRoom(r);
+        const isFacultyMine = facOwn.hasOwn;
         const isAvail = avail.status === 'available';
-        const isDisabled = !r.active || avail.status === 'full';
+        const isDisabled = !r.active || (avail.status === 'full' && !isFacultyMine);
         const isSel = !isDisabled && state.selectedRoom && (String(state.selectedRoom.id) === String(r.id) || String(state.selectedRoom.number) === String(r.number));
-        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isSel ? ' selected' : '') + (r.active && !isAvail && !isDisabled ? ' opacity-65' : '');
+        b.className = 'room' + (isFacility(r) ? ' facility' : '') + (isFacultyMine ? ' faculty-mine-card' : '') + (isSel ? ' selected' : '') + (r.active && !isAvail && !isDisabled && !isFacultyMine ? ' opacity-65' : '');
         b.dataset.id = String(r.id);
         b.dataset.number = String(r.number);
-        b.dataset.gma = isAvail ? 'full' : 'not available';
+        b.dataset.gma = isFacultyMine ? 'faculty-mine' : (isAvail ? 'full' : 'not available');
 
         if (isDisabled) {
           // Admin-inactive or fully booked rooms are shown but cannot be opened or reserved
           b.disabled = true;
           b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}`;
+        } else if (isFacultyMine) {
+          const ownLabel = [facOwn.hasClass ? 'Assigned Class' : '', facOwn.hasTagged ? 'Tagged Reservation' : ''].filter(Boolean).join(' & ');
+          b.title = `${displayName(r)}\nFloor: ${meta.name}\nYour Schedule: ${ownLabel}\nStatus: ${avail.reason}\n\nClick to view timetable panel`;
+          b.addEventListener('click', () => selectRoom(r));
         } else {
           b.title = `${displayName(r)}\nFloor: ${meta.name}\nStatus: ${avail.reason}\n\nClick to view timetable panel`;
           b.addEventListener('click', () => selectRoom(r));
@@ -951,7 +1022,7 @@
   // ── Select Room & Launch Timetable Panel ─────────────────────────────────
   async function selectRoom(r) {
     if (!r || !r.active) return;
-    if (getRoomAvailabilityForFilter(r).status === 'full') return;
+    if (getRoomAvailabilityForFilter(r).status === 'full' && !getFacultyOwnScheduleForRoom(r).hasOwn) return;
     state.selectedRoom = r;
     state.mobileDayIndex = 0;
 
