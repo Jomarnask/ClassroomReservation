@@ -224,6 +224,10 @@ BEGIN
         RAISE EXCEPTION 'Cannot cancel reservation in status "%".', v_target.status;
     END IF;
 
+    IF v_me.role = 'student' AND v_target.status <> 'pending' THEN
+        RAISE EXCEPTION 'Students can only cancel pending reservations.';
+    END IF;
+
     IF v_raw_remarks IS NOT NULL THEN
         v_final_remarks := left(v_raw_remarks, 500);
     ELSE

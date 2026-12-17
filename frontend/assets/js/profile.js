@@ -90,7 +90,7 @@
       // Query user record by authenticated user_id matching dashboard.js column names
       const { data: profile, error: profileError } = await client
         .from('users')
-        .select('full_name, student_number, pup_webmail, role, program_course, year_level, section, account_status')
+        .select('full_name, last_name, first_name, middle_name, suffix, student_number, pup_webmail, role, program_course, year_level, section, account_status')
         .eq('user_id', State.user.id)
         .maybeSingle();
 
@@ -146,7 +146,10 @@
     const rawRole = p.role || 'Student';
     const role = normalizeRole(rawRole);
 
-    const fullName = p.full_name || u.user_metadata?.full_name || 'User';
+    const rawProfile = p || { full_name: u.user_metadata?.full_name };
+    const fullName = window.formatPersonName
+      ? window.formatPersonName(rawProfile, 'User')
+      : (p.full_name || u.user_metadata?.full_name || 'User');
     const webmail = p.pup_webmail || u.email || 'N/A';
     const studentNo = p.student_number || 'N/A';
     const program = p.program_course || 'N/A';
@@ -159,7 +162,7 @@
     const headerEmailEl = document.getElementById('headerWebmail');
     const headerRecordLabel = document.getElementById('headerRecordLabel');
 
-    if (avatarEl) avatarEl.textContent = getInitials(fullName);
+    if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(rawProfile) : getInitials(fullName);
     if (headerNameEl) headerNameEl.textContent = fullName;
     if (headerEmailEl) headerEmailEl.textContent = webmail;
 

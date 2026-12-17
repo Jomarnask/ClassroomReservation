@@ -185,7 +185,7 @@
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div class="space-y-1.5 flex-grow">
             <div class="flex flex-wrap items-center gap-2">
-              <h3 class="text-base font-bold text-[#111111]">${esc(u.full_name || '(no name)')}</h3>
+              <h3 class="text-base font-bold text-[#111111]">${esc(window.formatPersonName ? window.formatPersonName(u, '(no name)') : (u.full_name || '(no name)'))}</h3>
               ${roleBadge(u.role)}
               ${statusBadge(u.account_status)}
             </div>
@@ -225,7 +225,7 @@
       const user = state.users.find(u => u.user_id === id);
       if (!user) return;
 
-      const name = user.full_name || user.pup_webmail;
+      const name = (window.formatPersonName ? window.formatPersonName(user) : user.full_name) || user.pup_webmail;
       const isAdminReq = String(user.role).toLowerCase() === 'admin';
       const action = btn.dataset.action;
 
@@ -377,8 +377,8 @@
       const avatarEl = document.getElementById('adminAvatar');
       const nameEl = document.getElementById('profileDropdownName');
       const emailEl = document.getElementById('profileDropdownEmail');
-      if (avatarEl) avatarEl.textContent = initials(state.me.full_name);
-      if (nameEl) nameEl.textContent = state.me.full_name || 'Admin';
+      if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(state.me) : initials(state.me.full_name);
+      if (nameEl) nameEl.textContent = window.formatPersonName ? window.formatPersonName(state.me, 'Admin') : (state.me.full_name || 'Admin');
       if (emailEl) emailEl.textContent = state.email;
       setupProfileMenu();
       document.body.style.visibility = 'visible';

@@ -79,7 +79,7 @@
     // Role comes from the database, never from the browser.
     const { data: profile, error: profileError } = await client
       .from('users')
-      .select('full_name, role, account_status, student_number, program_course, year_level, section, pup_webmail')
+      .select('full_name, last_name, first_name, middle_name, suffix, role, account_status, student_number, program_course, year_level, section, pup_webmail')
       .eq('user_id', user.id)
       .maybeSingle();
 
@@ -215,17 +215,15 @@
     const roleBadge = document.getElementById('currentRoleBadge');
     const roomMgmtLink = document.getElementById('linkRoomManagement');
 
-    const fullName = State.profile?.full_name || user?.user_metadata?.full_name || 'PUP User';
+    const rawProfile = State.profile || { full_name: user?.user_metadata?.full_name };
+    const fullName = window.formatPersonName
+      ? window.formatPersonName(rawProfile, 'PUP User')
+      : (rawProfile?.full_name || 'PUP User');
     const email = user?.email || State.profile?.pup_webmail || '';
 
-    // Initials from the real name (e.g. "Casalla, James Ivan S." -> "CJ")
-    const initials = fullName
-      .replace(/[^A-Za-z\s,]/g, '')
-      .split(/[\s,]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map(w => w[0].toUpperCase())
-      .join('') || role.slice(0, 2).toUpperCase();
+    const initials = (window.formatPersonInitials
+      ? window.formatPersonInitials(rawProfile)
+      : '') || role.slice(0, 2).toUpperCase();
 
     if (avatarEl) avatarEl.textContent = initials;
     if (nameEl) nameEl.textContent = fullName;
@@ -692,7 +690,7 @@
           </div>
           <div class="p-2.5 bg-gray-50 rounded-[3px] text-xs text-gray-700 border border-gray-100 space-y-0.5">
             <p class="font-semibold text-gray-900 truncate">${esc(title || 'Class')}</p>
-            <p class="text-[11px] text-gray-500">${r.faculty_name ? esc(r.faculty_name) + ' &bull; ' : ''}${esc(fmtRange(r.start_time, r.end_time))}</p>
+            <p class="text-[11px] text-gray-500">${r.faculty_name ? esc(window.formatPersonName ? window.formatPersonName(r.faculty_name) : r.faculty_name) + ' &bull; ' : ''}${esc(fmtRange(r.start_time, r.end_time))}</p>
           </div>
           <div class="flex justify-between items-center pt-2 border-t border-gray-100 text-xs gap-2">
             <span class="text-[11px] text-gray-400 font-medium truncate">${esc(section)}</span>
@@ -768,7 +766,7 @@
               <button type="button" onclick="window.viewDigitalPass('${esc(res.ref)}')" class="text-[#337ab7] hover:underline font-semibold flex items-center gap-1">
                 <span>View Digital Pass</span> &nearr;
               </button>
-              ${!res.classBooking && (res.status === 'pending' || res.status === 'approved') ? `
+              ${!res.classBooking && res.status === 'pending' ? `
                 <a href="my-reservations.html?edit=${Number(res.reservation_id)}" class="px-2.5 py-1 text-[11px] font-bold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-[4px] transition">
                   Edit
                 </a>
@@ -819,7 +817,7 @@
         ref: 'RES-' + String(r.reservation_id).padStart(4, '0'),
         room: roomLabel(r),
         subject: r.subject,
-        faculty: r.faculty_name,
+        faculty: r.faculty_name ? (window.formatPersonName ? window.formatPersonName(r.faculty_name) : r.faculty_name) : '',
         reservation_date: r.reservation_date,
         dateLabel: dayLabel(r.reservation_date, now.date),
         start_time: r.start_time,
@@ -871,7 +869,7 @@
   // 8. STUDENT VIEW
   // ==========================================
   function renderStudentView(container, user) {
-    const studentName = esc(State.profile?.full_name || 'Student');
+    const studentName = esc(window.formatPersonName ? window.formatPersonName(State.profile, 'Student') : (State.profile?.full_name || 'Student'));
     const studentNo = esc(State.profile?.student_number || 'N/A');
     const p = State.profile || {};
     const classInfo = p.year_level && p.section ? ' &bull; Year ' + esc(p.year_level) + ' - Section ' + esc(p.section) : '';
@@ -1054,7 +1052,7 @@
               <span class="font-bold text-sm text-[#111111]">${esc(r.subject)}</span>
             </div>
             <p class="text-xs text-gray-700">
-              Requested by: <strong>${esc(r.student_name || 'Student')}</strong> &bull; ${esc(facultyStudentSection(r))}
+              Requested by: <strong>${esc(window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student'))}</strong> &bull; ${esc(facultyStudentSection(r))}
             </p>
             <p class="text-[11px] text-gray-600">
               Facility: <strong class="text-[#880000]">${esc(roomLabel(r))}</strong> &bull;
@@ -1206,7 +1204,7 @@
         </div>
         <div class="p-3 bg-gray-50 rounded-[8px] border border-gray-200">
           <p class="text-[10px] font-bold uppercase text-gray-500">Requester &amp; Program/Section</p>
-          <p class="font-bold text-gray-800 mt-0.5">${esc(r.student_name || 'Student')}</p>
+          <p class="font-bold text-gray-800 mt-0.5">${esc(window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student'))}</p>
           <p class="text-[11px] text-gray-500 font-medium">${esc(facultyStudentSection(r))}</p>
         </div>
       </div>
@@ -1227,7 +1225,7 @@
   }
 
   function renderFacultyView(container, user) {
-    const facultyName = esc(State.profile?.full_name || 'Faculty');
+    const facultyName = esc(window.formatPersonName ? window.formatPersonName(State.profile, 'Faculty') : (State.profile?.full_name || 'Faculty'));
 
     // The page is drawn at once with "Loading" text; loadFacultyDashboard() fills in the real data.
     container.innerHTML = `
@@ -1308,7 +1306,7 @@
   // 10. ADMIN VIEW
   // ==========================================
   function renderAdminView(container, user) {
-    const adminName = esc(State.profile?.full_name || 'Administrator');
+    const adminName = esc(window.formatPersonName ? window.formatPersonName(State.profile, 'Administrator') : (State.profile?.full_name || 'Administrator'));
 
     // The page is drawn at once with "..." placeholders; loadAdminDashboard() fills in real data.
     container.innerHTML = `

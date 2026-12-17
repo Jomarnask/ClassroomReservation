@@ -455,6 +455,17 @@ class ReservationRepository
     /** Approved reservations + uncancelled scheduled classes across all active rooms for a single date. */
     public function allRoomsApprovedSlots(PDO $pdo, string $date): array
     {
+        try {
+            $stmt = $pdo->prepare('SELECT room_id, reservation_date, start_time, end_time, status FROM public.get_all_rooms_occupied_slots(CAST(:the_date AS date))');
+            $stmt->execute(['the_date' => $date]);
+
+            return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (\PDOException $e) {
+            if ((string) $e->getCode() !== '42883') {
+                throw $e;
+            }
+        }
+
         $stmt = $pdo->prepare("
             SELECT
                 rm.room_id,

@@ -227,7 +227,7 @@
 
     const { data: profile, error: profileError } = await client
       .from('users')
-      .select('user_id, full_name, role, account_status')
+      .select('user_id, full_name, last_name, first_name, middle_name, suffix, role, account_status')
       .eq('user_id', session.user.id)
       .maybeSingle();
 
@@ -251,11 +251,11 @@
   }
 
   function initProfileUI() {
-    const name = state.profile?.full_name || 'User';
+    const name = window.formatPersonName ? window.formatPersonName(state.profile, 'User') : (state.profile?.full_name || 'User');
     const email = state.user?.email || '';
 
     const avatarEl = document.getElementById('brAvatarText');
-    if (avatarEl) avatarEl.textContent = initials(name);
+    if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(state.profile) : initials(name);
 
     const nameEl = document.getElementById('brProfileName');
     if (nameEl) nameEl.textContent = name;
@@ -522,10 +522,11 @@
 
     state.facultyMap = {};
     (data || []).forEach(u => {
-      state.facultyMap[u.user_id] = u.full_name;
+      const dName = window.formatPersonName ? window.formatPersonName(u.full_name) : u.full_name;
+      state.facultyMap[u.user_id] = dName;
       const opt = document.createElement('option');
       opt.value = u.user_id;          // the tagged faculty's user_id is what gets saved
-      opt.textContent = u.full_name;
+      opt.textContent = dName;
       facultySel.appendChild(opt);
     });
 
@@ -561,7 +562,7 @@
           subject: c.subject_title,
           code: c.subject_code || '',
           section: c.course_section || '',
-          faculty: c.faculty_name || state.facultyMap[c.faculty_id] || '',
+          faculty: (c.faculty_name ? (window.formatPersonName ? window.formatPersonName(c.faculty_name) : c.faculty_name) : '') || state.facultyMap[c.faculty_id] || '',
           facultyId: c.faculty_id || '',
           isMyClass: c.is_my_class === true,
           cancellations: Array.isArray(c.cancellations) ? c.cancellations : []
@@ -604,7 +605,7 @@
             subject: r.subject,
             faculty: state.facultyMap[r.faculty_id] || 'Tagged faculty',
         facultyId: r.faculty_id || '',
-            requester: r.student_name || 'Student',
+            requester: window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student'),
             requesterSection: formatStudentSection(r),
             mine: false,
             taggedToMe: true,
@@ -1099,12 +1100,11 @@
     const timeColor = isApproved ? 'text-[#b91c1c]' : 'text-[#d97706]';
     const badgeClass = isApproved ? 'bg-red-100 text-red-800' : 'bg-amber-100 text-amber-800';
 
-    const canCancelPending = state.role === 'Student' && item.mine && item.status === 'pending';
-    const canCancelApproved = isApproved && (
-      (state.role === 'Student' && item.mine && !item.classBooking) ||
-      (state.role === 'Faculty' && item.taggedToMe)
-    );
-    const canEdit = state.role === 'Student' && item.mine && !item.classBooking && (item.status === 'pending' || isApproved);
+    const todayStr = getTodayString();
+    const isUpcoming = item.date > todayStr || (item.date === todayStr && item.endMinutes > getCurrentMinutes());
+    const canCancelPending = state.role === 'Student' && item.mine && item.status === 'pending' && isUpcoming;
+    const canCancelApproved = isApproved && isUpcoming && (state.role === 'Faculty' && item.taggedToMe);
+    const canEdit = state.role === 'Student' && item.mine && !item.classBooking && item.status === 'pending' && isUpcoming;
 
     let actionBtns = '';
     if (canEdit || canCancelPending || canCancelApproved) {

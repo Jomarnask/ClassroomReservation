@@ -220,11 +220,11 @@
   }
 
   function initProfileUI() {
-    const name = state.profile?.full_name || 'Faculty Member';
+    const name = window.formatPersonName ? window.formatPersonName(state.profile, 'Faculty Member') : (state.profile?.full_name || 'Faculty Member');
     const email = state.user?.email || 'faculty@pup.edu.ph';
 
     const avatarEl = document.getElementById('brAvatarText');
-    if (avatarEl) avatarEl.textContent = initials(name);
+    if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(state.profile) : initials(name);
 
     const nameEl = document.getElementById('brProfileName');
     if (nameEl) nameEl.textContent = name;
@@ -367,7 +367,7 @@
           endRaw: r.end_time,
           subject: r.subject,
           section: r.admin_booking === true ? formatStudentSection(r) : 'Student Request',
-          requesterName: r.admin_booking === true ? 'Admin' : (r.student_name || 'Student'),
+          requesterName: r.admin_booking === true ? 'Admin' : (window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student')),
           requesterDetails: r.admin_booking === true ? 'Admin booking' : formatStudentSection(r),
           status: String(r.status || '').toLowerCase(),
           remarks: r.admin_remarks || ''
@@ -477,10 +477,20 @@
       emptyState?.classList.add('hidden');
     }
 
+    const nowDate = new Date();
+    const todayYmd = nowDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+    const [nh, nm] = nowDate.toLocaleTimeString('en-GB', {
+      timeZone: 'Asia/Manila', hour12: false, hour: '2-digit', minute: '2-digit'
+    }).split(':').map(Number);
+    const nowMins = nh * 60 + nm;
+
     filtered.forEach(s => {
       const tr = document.createElement('tr');
       tr.className = 'hover:bg-gray-50/80 transition';
-      const canCancel = (s.itemType === 'reservation' && s.status === 'approved')
+      const endMatch = /^(\d{1,2}):(\d{2})/.exec(String(s.endRaw || ''));
+      const endMins = endMatch ? parseInt(endMatch[1], 10) * 60 + parseInt(endMatch[2], 10) : 0;
+      const isUpcomingRes = !!s.dateStr && (s.dateStr > todayYmd || (s.dateStr === todayYmd && endMins > nowMins));
+      const canCancel = (s.itemType === 'reservation' && s.status === 'approved' && isUpcomingRes)
         || (s.itemType === 'class' && !s.isCancelledNext && !!s.nextDate);
       const cancelTitle = s.itemType === 'class' ? 'Cancel Class' : 'Cancel Reservation';
       const cancelIcon = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M6 18L18 6M6 6l12 12"/></svg>';

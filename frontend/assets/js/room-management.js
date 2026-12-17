@@ -68,8 +68,8 @@
 
   /* ---------- Profile display + menu ---------- */
   function fillProfile() {
-    const name = state.me.full_name || 'Administrator';
-    getEl('adminAvatar').textContent = initials(name);
+    const name = window.formatPersonName ? window.formatPersonName(state.me, 'Administrator') : (state.me.full_name || 'Administrator');
+    getEl('adminAvatar').textContent = window.formatPersonInitials ? window.formatPersonInitials(state.me) : initials(name);
     getEl('profileDropdownName').textContent = name;
     getEl('profileDropdownEmail').textContent = state.email;
     getEl('bannerName').textContent = 'Welcome back, ' + name + '!';

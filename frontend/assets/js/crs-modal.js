@@ -447,6 +447,63 @@
   crsModal.cancelPrompt = crsCancelPrompt;
   window.crsCancelPrompt = crsCancelPrompt;
 
+  // ── Person Name Formatter (Proper Case + Middle Initial) ──
+  const ROMAN_SUFFIXES = new Set(['II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'XI', 'XII']);
+
+  function toProperToken(token) {
+    if (!token) return '';
+    const upper = token.toUpperCase();
+    const cleanAlpha = upper.replace(/[.,]+$/g, '');
+    if (ROMAN_SUFFIXES.has(cleanAlpha)) {
+      return upper;
+    }
+    if (token === upper && /[A-Za-z\u00C0-\u024F]/.test(token)) {
+      return token.replace(/[A-Za-z\u00C0-\u024F]+/g, function (w) {
+        return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+      });
+    }
+    return token;
+  }
+
+  function formatPersonName(input, fallback) {
+    const fb = fallback !== undefined ? fallback : '';
+    if (!input) return fb;
+
+    if (typeof input === 'object') {
+      const last = String(input.last_name || '').trim();
+      const first = String(input.first_name || '').trim();
+      if (last && first) {
+        const mid = String(input.middle_name || '').trim();
+        const sfx = String(input.suffix || '').trim();
+        const midInit = mid ? mid.charAt(0).toUpperCase() + '.' : '';
+        const fLast = last.split(/\s+/).map(toProperToken).join(' ');
+        const fFirst = first.split(/\s+/).map(toProperToken).join(' ');
+        const fSfx = sfx ? toProperToken(sfx) : '';
+        return `${fLast}, ${fFirst}${midInit ? ' ' + midInit : ''}${fSfx ? ', ' + fSfx : ''}`;
+      }
+      input = input.full_name || '';
+    }
+
+    const raw = String(input).trim().replace(/\s+/g, ' ');
+    if (!raw) return fb;
+    return raw.split(' ').map(toProperToken).join(' ');
+  }
+
+  function formatPersonInitials(input) {
+    const formatted = formatPersonName(input, '');
+    if (!formatted) return 'PU';
+    const skip = new Set(['JR', 'JR.', 'SR', 'SR.', 'II', 'III', 'IV', 'V', 'VI']);
+    const words = formatted
+      .replace(/[^A-Za-z\u00C0-\u024F\s,]/g, '')
+      .split(/[\s,]+/)
+      .filter(function (w) { return w && !skip.has(w.toUpperCase()); });
+    if (words.length === 0) return 'PU';
+    return words.slice(0, 2).map(function (w) { return w.charAt(0).toUpperCase(); }).join('');
+  }
+
+  window.formatPersonName = formatPersonName;
+  window.formatPersonInitials = formatPersonInitials;
+
   // ── Polyfill / Override window.alert as safety net ──
   const _nativeAlert = window.alert;
   window.crsModal = crsModal;

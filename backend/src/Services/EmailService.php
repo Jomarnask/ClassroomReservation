@@ -616,7 +616,38 @@ class EmailService
     /** Removes line breaks so a name can never inject extra email headers or lines. */
     private function cleanName(mixed $name): string
     {
-        return trim(preg_replace('/[\r\n]+/', ' ', (string) $name));
+        $raw = trim((string) preg_replace('/[\r\n]+/', ' ', (string) $name));
+        if ($raw === '') {
+            return '';
+        }
+
+        // Convert ALL-CAPS stored names to Proper Case while preserving Roman numerals and Prof. prefix
+        $tokens = preg_split('/(\s+)/', $raw, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if ($tokens === false) {
+            return $raw;
+        }
+
+        foreach ($tokens as $i => $tok) {
+            if (trim($tok) === '') {
+                continue;
+            }
+            $upper = mb_strtoupper($tok, 'UTF-8');
+            $cleanAlpha = preg_replace('/[.,]+$/', '', $upper);
+            if (in_array($cleanAlpha, ['II', 'III', 'IV', 'VI', 'VII', 'VIII', 'IX', 'XI', 'XII'], true)) {
+                $tokens[$i] = $upper;
+                continue;
+            }
+            // Only normalize tokens that are all-uppercase (leave mixed-case strings like "McDonald" or "iOS" alone)
+            if ($tok === $upper && preg_match('/\p{L}/u', $tok)) {
+                $tokens[$i] = (string) preg_replace_callback('/([\p{L}]+)/u', function (array $m) {
+                    $w = $m[1];
+                    return mb_strtoupper(mb_substr($w, 0, 1, 'UTF-8'), 'UTF-8')
+                        . mb_strtolower(mb_substr($w, 1, null, 'UTF-8'), 'UTF-8');
+                }, $tok);
+            }
+        }
+
+        return implode('', $tokens);
     }
 
     private function wrap(string $title, string $content): string

@@ -200,7 +200,7 @@
           endRaw: r.end_time,
           subject: r.subject,
           facultyId: r.faculty_id || '',
-          faculty: r.faculty_name || '',
+          faculty: r.faculty_name ? (window.formatPersonName ? window.formatPersonName(r.faculty_name) : r.faculty_name) : '',
           classBooking: r.class_booking === true,
           classLabel: r.class_booking === true ? classText(r.program_course, r.year_level, r.section) : '',
           status: status,
@@ -228,7 +228,7 @@
           startRaw: c.start_time,
           end: formatTime(c.end_time),
           subject: c.subject_title || '',
-          faculty: c.faculty_name || '',
+          faculty: c.faculty_name ? (window.formatPersonName ? window.formatPersonName(c.faculty_name) : c.faculty_name) : '',
           classLabel: c.course_section || classText(c.program_course, c.year_level, c.section),
           status: cancelHit ? 'cancelled' : 'scheduled',
           isCancelledNext: !!cancelHit,
@@ -267,7 +267,7 @@
 
         const { data: profile } = await client
           .from('users')
-          .select('user_id, full_name, role, account_status, program_course, year_level, section')
+          .select('user_id, full_name, last_name, first_name, middle_name, suffix, role, account_status, program_course, year_level, section')
           .eq('user_id', session.user.id)
           .maybeSingle();
 
@@ -296,11 +296,11 @@
   }
 
   function initProfileUI() {
-    const name = state.profile?.full_name || 'Student';
+    const name = window.formatPersonName ? window.formatPersonName(state.profile, 'Student') : (state.profile?.full_name || 'Student');
     const email = state.user?.email || (state.role.toLowerCase() + '@pup.edu.ph');
 
     const avatarEl = document.getElementById('brAvatarText');
-    if (avatarEl) avatarEl.textContent = initials(name);
+    if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(state.profile) : initials(name);
 
     const nameEl = document.getElementById('brProfileName');
     if (nameEl) nameEl.textContent = name;
@@ -473,9 +473,20 @@
         statusBadge = '<span class="status-badge-cancelled px-2.5 py-1 rounded-[6px] text-[10px] font-bold uppercase tracking-wider inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-slate-400"></span> Cancelled</span>';
       }
 
+      const nowDate = new Date();
+      const todayYmd = nowDate.toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+      const [nh, nm] = nowDate.toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Manila', hour12: false, hour: '2-digit', minute: '2-digit'
+      }).split(':').map(Number);
+      const nowMins = nh * 60 + nm;
+      const endMatch = /^(\d{1,2}):(\d{2})/.exec(String(r.endRaw || ''));
+      const endMins = endMatch ? parseInt(endMatch[1], 10) * 60 + parseInt(endMatch[2], 10) : 0;
+      const isUpcoming = !!r.date && (r.date > todayYmd || (r.date === todayYmd && endMins > nowMins));
+
       const dateStr = r.date ? new Date(r.date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Scheduled';
-      const canEditReservation = state.role === 'Student' && r.itemType !== 'class' && !r.classBooking && (status === 'pending' || status === 'approved');
-      const canCancelReservation = r.itemType !== 'class' && !r.classBooking && (status === 'pending' || status === 'approved');
+      const canEditReservation = state.role === 'Student' && r.itemType !== 'class' && !r.classBooking && status === 'pending' && isUpcoming;
+      const canCancelReservation = r.itemType !== 'class' && !r.classBooking && isUpcoming
+        && (state.role === 'Student' ? status === 'pending' : (status === 'pending' || status === 'approved'));
       const canCancelClass = state.role === 'Faculty' && r.itemType === 'class' && !r.isCancelledNext && !!r.date;
 
       const pencilIcon = '<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>';
@@ -846,7 +857,7 @@
       state.faculty.forEach(f => {
         const opt = document.createElement('option');
         opt.value = f.user_id;
-        opt.textContent = f.full_name;
+        opt.textContent = window.formatPersonName ? window.formatPersonName(f.full_name) : f.full_name;
         facSel.appendChild(opt);
       });
     }
