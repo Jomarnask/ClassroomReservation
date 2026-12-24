@@ -29,6 +29,10 @@ END $$;
 CREATE TABLE IF NOT EXISTS public.users (
     user_id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
     full_name TEXT NOT NULL,
+    last_name TEXT,
+    first_name TEXT,
+    middle_name TEXT,
+    suffix TEXT,
     pup_webmail TEXT UNIQUE NOT NULL,
     role user_role NOT NULL DEFAULT 'student',
     account_status account_status_type NOT NULL DEFAULT 'pending',
@@ -151,6 +155,12 @@ DECLARE
     v_raw_role TEXT;
     v_role user_role;
     v_email TEXT;
+    v_last_name TEXT;
+    v_first_name TEXT;
+    v_middle_name TEXT;
+    v_suffix TEXT;
+    v_middle_initial TEXT;
+    v_full_name TEXT;
 BEGIN
     v_email := LOWER(COALESCE(NEW.email, ''));
     v_raw_role := LOWER(COALESCE(NEW.raw_user_meta_data->>'role', 'student'));
@@ -177,9 +187,58 @@ BEGIN
     SET email_confirmed_at = COALESCE(email_confirmed_at, now())
     WHERE id = NEW.id;
 
+    v_last_name := UPPER(NULLIF(BTRIM(regexp_replace(COALESCE(NEW.raw_user_meta_data->>'last_name', ''), '\s+', ' ', 'g')), ''));
+    v_first_name := UPPER(NULLIF(BTRIM(regexp_replace(COALESCE(NEW.raw_user_meta_data->>'first_name', ''), '\s+', ' ', 'g')), ''));
+    v_middle_name := UPPER(NULLIF(BTRIM(regexp_replace(COALESCE(NEW.raw_user_meta_data->>'middle_name', ''), '\s+', ' ', 'g')), ''));
+    v_suffix := UPPER(NULLIF(BTRIM(regexp_replace(COALESCE(NEW.raw_user_meta_data->>'suffix', ''), '\s+', ' ', 'g')), ''));
+
+    IF v_last_name IS NOT NULL AND (
+        char_length(v_last_name) > 60
+        OR v_last_name !~ '^[A-Za-zÀ-ÖØ-öø-ÿ]+\.?([ ''-][A-Za-zÀ-ÖØ-öø-ÿ]+\.?)*$'
+    ) THEN
+        RAISE EXCEPTION 'Surname may only contain letters, spaces, hyphens (-), apostrophes (''), and periods (.).';
+    END IF;
+
+    IF v_first_name IS NOT NULL AND (
+        char_length(v_first_name) > 60
+        OR v_first_name !~ '^[A-Za-zÀ-ÖØ-öø-ÿ]+\.?([ ''-][A-Za-zÀ-ÖØ-öø-ÿ]+\.?)*$'
+    ) THEN
+        RAISE EXCEPTION 'First Name may only contain letters, spaces, hyphens (-), apostrophes (''), and periods (.).';
+    END IF;
+
+    IF v_middle_name IS NOT NULL AND (
+        char_length(v_middle_name) > 60
+        OR v_middle_name !~ '^[A-Za-zÀ-ÖØ-öø-ÿ]+\.?([ ''-][A-Za-zÀ-ÖØ-öø-ÿ]+\.?)*$'
+    ) THEN
+        RAISE EXCEPTION 'Middle Name may only contain letters, spaces, hyphens (-), apostrophes (''), and periods (.).';
+    END IF;
+
+    IF v_suffix IS NOT NULL AND (
+        char_length(v_suffix) > 10
+        OR v_suffix !~ '^[A-Za-z]+([ .-][A-Za-z]+)*\.?$'
+    ) THEN
+        RAISE EXCEPTION 'Suffix may only contain letters and an optional period (e.g. JR., SR., II, III).';
+    END IF;
+
+    IF v_last_name IS NOT NULL AND v_first_name IS NOT NULL THEN
+        v_middle_initial := CASE
+            WHEN v_middle_name IS NOT NULL THEN LEFT(v_middle_name, 1) || '.'
+            ELSE NULL
+        END;
+        v_full_name := v_last_name || ', ' || v_first_name
+            || COALESCE(' ' || v_middle_initial, '')
+            || COALESCE(', ' || v_suffix, '');
+    ELSE
+        v_full_name := UPPER(COALESCE(NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'full_name', '')), ''), 'UNNAMED USER'));
+    END IF;
+
     INSERT INTO public.users (
         user_id,
         full_name,
+        last_name,
+        first_name,
+        middle_name,
+        suffix,
         pup_webmail,
         role,
         account_status,
@@ -189,7 +248,11 @@ BEGIN
         section
     ) VALUES (
         NEW.id,
-        COALESCE(NEW.raw_user_meta_data->>'full_name', 'Unnamed User'),
+        v_full_name,
+        v_last_name,
+        v_first_name,
+        v_middle_name,
+        v_suffix,
         v_email,
         v_role,
         'pending'::account_status_type,
@@ -200,6 +263,10 @@ BEGIN
     )
     ON CONFLICT (user_id) DO UPDATE SET
         full_name = EXCLUDED.full_name,
+        last_name = COALESCE(EXCLUDED.last_name, public.users.last_name),
+        first_name = COALESCE(EXCLUDED.first_name, public.users.first_name),
+        middle_name = COALESCE(EXCLUDED.middle_name, public.users.middle_name),
+        suffix = COALESCE(EXCLUDED.suffix, public.users.suffix),
         pup_webmail = EXCLUDED.pup_webmail,
         updated_at = now();
 

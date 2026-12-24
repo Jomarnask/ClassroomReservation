@@ -190,7 +190,7 @@
       section: c.section,
       label: c.course_section || [programShort(c.program_course), c.year_level != null ? `${c.year_level}-${c.section ?? '?'}` : ''].join(' ').trim() || 'Untagged class',
       facultyId: c.faculty_id || '',
-      faculty: c.faculty_name || ''
+      faculty: c.faculty_name ? (window.formatPersonName ? window.formatPersonName(c.faculty_name) : c.faculty_name) : ''
     };
   }
 
@@ -208,8 +208,8 @@
       start: minutesToTime(startMinutes),
       end: minutesToTime(endMinutes),
       subject: r.subject || '',
-      faculty: r.faculty_name || '',
-      requester: `${r.student_name || 'Student'}${cls}`,
+      faculty: r.faculty_name ? (window.formatPersonName ? window.formatPersonName(r.faculty_name) : r.faculty_name) : '',
+      requester: `${window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student')}${cls}`,
       status: r.status,
       autoApproved: r.status === 'approved' && !r.admin_id
     };
@@ -265,11 +265,11 @@
   }
 
   function initProfileUI() {
-    const name = state.profile?.full_name || 'Admin';
+    const name = window.formatPersonName ? window.formatPersonName(state.profile, 'Admin') : (state.profile?.full_name || 'Admin');
     const email = state.user?.email || '';
 
     const avatarEl = document.getElementById('adminAvatar');
-    if (avatarEl) avatarEl.textContent = initials(name);
+    if (avatarEl) avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(state.profile) : initials(name);
     const nameEl = document.getElementById('profileDropdownName');
     if (nameEl) nameEl.textContent = name;
     const emailEl = document.getElementById('profileDropdownEmail');
@@ -340,7 +340,7 @@
     try {
       const rows = await api.users.list({ role: 'faculty', status: 'active', limit: 1000 });
       state.faculty = (rows || [])
-        .map(u => ({ id: u.user_id, name: u.full_name }))
+        .map(u => ({ id: u.user_id, name: window.formatPersonName ? window.formatPersonName(u.full_name) : u.full_name }))
         .sort((a, b) => a.name.localeCompare(b.name));
     } catch (err) {
       console.warn('Could not load faculty:', err);

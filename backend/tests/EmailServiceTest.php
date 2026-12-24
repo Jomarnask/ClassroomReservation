@@ -105,4 +105,21 @@ class EmailServiceTest extends TestCase
 
         $this->assertStringNotContainsString('<script>', $sent[0]['htmlContent']);
     }
+
+    public function testAllCapsNameIsProperCasedPreservingRomanNumerals(): void
+    {
+        $sent = [];
+        $service = new EmailService(function (array $payload) use (&$sent) {
+            $sent[] = $payload;
+
+            return ['status' => 201, 'body' => '{}'];
+        }, self::SETTINGS);
+
+        $service->sendAccountApproved([
+            'full_name' => 'DELA CRUZ, JUAN CARLOS D., III',
+            'pup_webmail' => 'jcdelacruz@iskolarngbayan.pup.edu.ph',
+        ]);
+
+        $this->assertStringContainsString('Dela Cruz, Juan Carlos D., III', $sent[0]['htmlContent']);
+    }
 }

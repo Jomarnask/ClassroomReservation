@@ -50,25 +50,19 @@
       return false;
     }
 
+    const adminDisplayName = window.formatPersonName ? window.formatPersonName(profile, 'Admin') : (profile.full_name || 'Admin');
     window.__crsAdminId = session.user.id;
-    window.__crsAdminName = profile.full_name || 'Admin';
+    window.__crsAdminName = adminDisplayName;
 
     const avatarEl = document.getElementById('arAvatarText');
     if (avatarEl && profile.full_name) {
-      const initials = profile.full_name
-        .replace(/[^A-Za-z\s,]/g, '')
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .slice(0, 2)
-        .map(w => w[0].toUpperCase())
-        .join('') || 'AD';
-      avatarEl.textContent = initials;
+      avatarEl.textContent = window.formatPersonInitials ? window.formatPersonInitials(profile) : 'AD';
     }
 
     const nameEl = document.getElementById('arProfileName');
     const emailEl = document.getElementById('arProfileEmail');
     const roleEl = document.getElementById('arProfileRole');
-    if (nameEl) nameEl.textContent = profile.full_name || 'PUP Admin';
+    if (nameEl) nameEl.textContent = adminDisplayName || 'PUP Admin';
     if (emailEl) emailEl.textContent = session.user.email || '';
     if (roleEl) roleEl.textContent = `Role: ${role}`;
 
@@ -249,7 +243,10 @@
       toMin(o.end_time) > toMin(r.start_time));
   }
 
-  function userName(id) { return (state.users[id] && state.users[id].full_name) || 'Unknown'; }
+  function userName(id) {
+    const raw = state.users[id] && state.users[id].full_name;
+    return raw ? (window.formatPersonName ? window.formatPersonName(raw) : raw) : 'Unknown';
+  }
 
   function roomLabel(id) {
     const rm = state.rooms[id];

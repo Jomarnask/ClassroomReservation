@@ -361,7 +361,9 @@ window.supabaseClient = client;
       return;
     }
     state.facultyMap = {};
-    state.faculty.forEach(function (u) { state.facultyMap[u.user_id] = u.full_name; });
+    state.faculty.forEach(function (u) {
+      state.facultyMap[u.user_id] = window.formatPersonName ? window.formatPersonName(u.full_name) : u.full_name;
+    });
   }
 
   // Reservations of one room for today & tomorrow (pending + approved)
@@ -384,8 +386,8 @@ window.supabaseClient = client;
         id: r.reservation_id, roomId: r.room_id, date: r.reservation_date,
         startMinutes: s, endMinutes: e, start: minutesToTime(s), end: minutesToTime(e),
         status: r.status, subject: r.subject,
-        faculty: r.faculty_name || state.facultyMap[r.faculty_id] || 'Tagged faculty',
-        requester: r.student_name || 'Student',
+        faculty: (r.faculty_name ? (window.formatPersonName ? window.formatPersonName(r.faculty_name) : r.faculty_name) : '') || state.facultyMap[r.faculty_id] || 'Tagged faculty',
+        requester: window.formatPersonName ? window.formatPersonName(r.student_name, 'Student') : (r.student_name || 'Student'),
         studentRole: r.student_role || (r.class_booking ? 'admin' : 'student'),
         forClass: r.class_booking ? classText(r.program_course, r.year_level, r.section) : '',
         adminBooking: r.student_role === 'admin' || (r.class_booking === true) || !!(state.user && r.student_id === state.user.id),
@@ -393,13 +395,25 @@ window.supabaseClient = client;
       };
     });
 
-    var known = {};
-    detailed.forEach(function (r) { known[r.id] = true; });
+    function slotKey(date, s, e, status) {
+      return [date, s, e, status].join('|');
+    }
+
+    var knownSlots = {};
+    detailed.forEach(function (r) {
+      knownSlots[slotKey(r.date, r.startMinutes, r.endMinutes, r.status)] = true;
+    });
 
     // Safety net: slots the list above did not return (times + status only)
-    var timesOnly = taken.filter(function (t) { return !known[t.reservation_id]; }).map(function (t) {
+    var timesOnly = taken.filter(function (t) {
       var s = sqlTimeToMinutes(t.start_time), e = sqlTimeToMinutes(t.end_time);
-      return { id: t.reservation_id, roomId: room.id, date: t.reservation_date, startMinutes: s, endMinutes: e, start: minutesToTime(s), end: minutesToTime(e), status: t.status, detail: false };
+      var key = slotKey(t.reservation_date, s, e, t.status);
+      if (knownSlots[key]) return false;
+      knownSlots[key] = true;
+      return true;
+    }).map(function (t) {
+      var s = sqlTimeToMinutes(t.start_time), e = sqlTimeToMinutes(t.end_time);
+      return { id: null, roomId: room.id, date: t.reservation_date, startMinutes: s, endMinutes: e, start: minutesToTime(s), end: minutesToTime(e), status: t.status, detail: false };
     });
 
     return detailed.concat(timesOnly);
@@ -676,7 +690,7 @@ window.supabaseClient = client;
       ? opts.end : minutesToTime(Math.min(timeToMinutes(startSel.value) + 60, END_BOUNDARY));
 
     $('admResFaculty').innerHTML = '<option value="" disabled selected>-- Select Faculty Professor --</option>' +
-      state.faculty.map(function (u) { return '<option value="' + esc(u.user_id) + '">' + esc(u.full_name) + '</option>'; }).join('');
+      state.faculty.map(function (u) { return '<option value="' + esc(u.user_id) + '">' + esc(window.formatPersonName ? window.formatPersonName(u.full_name) : u.full_name) + '</option>'; }).join('');
     if (!state.faculty.length) $('admResFaculty').innerHTML += '<option value="" disabled>No active faculty available yet</option>';
 
     $('admResProgram').value = '';

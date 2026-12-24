@@ -174,8 +174,14 @@ class ReservationService
             }
 
             $status = strtolower((string) ($existing['status'] ?? ''));
-            if (!in_array($status, ['pending', 'approved'], true)) {
-                throw new ApiException('Only pending or approved reservations can be edited.', 409);
+            if ($status !== 'pending') {
+                throw new ApiException('Only pending reservations can be edited.', 409);
+            }
+
+            $now = new DateTimeImmutable('now');
+            $endsAt = new DateTimeImmutable(($existing['reservation_date'] ?? '') . ' ' . ($existing['end_time'] ?? '00:00:00'));
+            if ($endsAt <= $now) {
+                throw new ApiException('Past reservations cannot be edited.', 409);
             }
 
             $room = $this->repository->findRoomState($pdo, $data['room_id']);
@@ -376,7 +382,22 @@ class ReservationService
             $this->assertActiveAccount($pdo, $user);
 
             $access = $this->repository->findUserAccess($pdo, $user->getId());
-            $actorRole = (string) ($access['role'] ?? '');
+            $actorRole = strtolower((string) ($access['role'] ?? ''));
+
+            $existing = $this->repository->findById($pdo, $reservationId);
+            if (!$existing) {
+                throw new ApiException('Reservation not found.', 404);
+            }
+
+            $now = new DateTimeImmutable('now');
+            $endsAt = new DateTimeImmutable(($existing['reservation_date'] ?? '') . ' ' . ($existing['end_time'] ?? '00:00:00'));
+            if ($endsAt <= $now) {
+                throw new ApiException('Past reservations cannot be cancelled.', 409);
+            }
+
+            if ($actorRole === 'student' && strtolower((string) ($existing['status'] ?? '')) !== 'pending') {
+                throw new ApiException('Students can only cancel pending reservations.', 403);
+            }
 
             $this->repository->cancel($pdo, $reservationId, $cleanRemarks);
 

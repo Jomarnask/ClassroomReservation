@@ -122,11 +122,127 @@ document.addEventListener('DOMContentLoaded', () => {
 
     initPasswordStrength();
 
+    const NAME_PART_RE = /^[A-Za-z\u00C0-\u024F]+\.?(?:[ '-][A-Za-z\u00C0-\u024F]+\.?)*$/;
+    const SUFFIX_RE = /^[A-Za-z]+(?:[ .-][A-Za-z]+)*\.?$/;
+    const NAME_LIVE_ALLOWED_RE = /^[A-Za-z\u00C0-\u024F .'-]*$/;
+    const SUFFIX_LIVE_ALLOWED_RE = /^[A-Za-z .-]*$/;
+
+    function validateNameFieldLive(value, label, opts) {
+      const o = opts || {};
+      const raw = String(value || '');
+      if (!raw.trim()) return '';
+
+      if (o.suffixOnly) {
+        if (raw.trim().length > 10) return 'Suffix must not exceed 10 characters.';
+        if (!SUFFIX_LIVE_ALLOWED_RE.test(raw) || /\.\.|--| {2,}|[.-]{2,}/.test(raw)) {
+          return 'Suffix may only contain letters and an optional period (e.g. JR., SR., II, III).';
+        }
+        return '';
+      }
+
+      if (raw.trim().length > 60) return `${label} must not exceed 60 characters.`;
+      if (!NAME_LIVE_ALLOWED_RE.test(raw) || /''|--|\.\.|['-]{2,}|\.['-]/.test(raw)) {
+        return `${label} may only contain letters, spaces, hyphens (-), apostrophes ('), and periods (.). Numbers and special symbols are not allowed.`;
+      }
+      return '';
+    }
+
+    function validateNameField(value, label, opts) {
+      const o = opts || {};
+      const cleaned = String(value || '').trim().replace(/\s+/g, ' ');
+      if (!cleaned) {
+        return o.required ? `${label} is required.` : '';
+      }
+      if (o.suffixOnly) {
+        if (cleaned.length > 10) return 'Suffix must not exceed 10 characters.';
+        if (!SUFFIX_RE.test(cleaned)) {
+          return 'Suffix may only contain letters and an optional period (e.g. JR., SR., II, III).';
+        }
+        return '';
+      }
+      if (cleaned.length > 60) return `${label} must not exceed 60 characters.`;
+      if (!NAME_PART_RE.test(cleaned)) {
+        return `${label} may only contain letters, spaces, hyphens (-), apostrophes ('), and periods (.). Numbers and special symbols are not allowed.`;
+      }
+      return '';
+    }
+
+    function setFieldError(inputEl, errEl, msg) {
+      if (inputEl) {
+        inputEl.classList.toggle('border-rose-500', !!msg);
+        inputEl.classList.toggle('border-gray-300', !msg);
+      }
+      if (errEl) {
+        errEl.textContent = msg || '';
+        errEl.classList.toggle('hidden', !msg);
+      }
+    }
+
+    const nameFieldSpecs = [
+      { id: 'lastName', errId: 'lastNameErr', label: 'Surname', required: true, suffixOnly: false },
+      { id: 'firstName', errId: 'firstNameErr', label: 'First Name', required: true, suffixOnly: false },
+      { id: 'middleName', errId: 'middleNameErr', label: 'Middle Name', required: false, suffixOnly: false },
+      { id: 'suffix', errId: 'suffixErr', label: 'Suffix', required: false, suffixOnly: true }
+    ];
+
+    nameFieldSpecs.forEach(spec => {
+      const el = document.getElementById(spec.id);
+      const errEl = document.getElementById(spec.errId);
+      if (!el) return;
+
+      el.addEventListener('blur', () => {
+        el.value = el.value.trim().replace(/\s+/g, ' ');
+        const msg = validateNameField(el.value, spec.label, spec);
+        setFieldError(el, errEl, msg);
+      });
+
+      el.addEventListener('input', () => {
+        const msg = validateNameFieldLive(el.value, spec.label, { suffixOnly: spec.suffixOnly });
+        setFieldError(el, errEl, msg);
+      });
+    });
+
     // Form submission with Supabase Auth Integration
     signupForm.addEventListener('submit', async (e) => {
       e.preventDefault();
 
-      const fullName = document.getElementById('fullName')?.value.trim();
+      let firstErrorMsg = '';
+      let firstErrorEl = null;
+
+      nameFieldSpecs.forEach(spec => {
+        const el = document.getElementById(spec.id);
+        const errEl = document.getElementById(spec.errId);
+        if (!el) return;
+        el.value = el.value.trim().replace(/\s+/g, ' ');
+        const msg = validateNameField(el.value, spec.label, spec);
+        setFieldError(el, errEl, msg);
+        if (msg && !firstErrorMsg) {
+          firstErrorMsg = msg;
+          firstErrorEl = el;
+        }
+      });
+
+      if (firstErrorMsg) {
+        if (firstErrorEl) firstErrorEl.focus();
+        crsModal.warning(firstErrorMsg, { title: 'Invalid Name Format' });
+        return;
+      }
+
+      const rawLast = document.getElementById('lastName')?.value.trim() || '';
+      const rawFirst = document.getElementById('firstName')?.value.trim() || '';
+      const rawMiddle = document.getElementById('middleName')?.value.trim() || '';
+      const rawSuffix = document.getElementById('suffix')?.value.trim() || '';
+
+      const lastName = rawLast.replace(/\s+/g, ' ').toUpperCase();
+      const firstName = rawFirst.replace(/\s+/g, ' ').toUpperCase();
+      const middleName = rawMiddle ? rawMiddle.replace(/\s+/g, ' ').toUpperCase() : '';
+      const suffix = rawSuffix ? rawSuffix.replace(/\s+/g, ' ').toUpperCase() : '';
+      const middleInitial = middleName ? middleName.charAt(0) + '.' : '';
+
+      const fullName = lastName + ', ' + firstName
+        + (middleInitial ? ' ' + middleInitial : '')
+        + (suffix ? ', ' + suffix : '');
+
       const studentNumber = document.getElementById('studentNumber')?.value.trim();
       const email = document.getElementById('email')?.value.trim();
       const password = document.getElementById('password')?.value;
@@ -171,6 +287,10 @@ document.addEventListener('DOMContentLoaded', () => {
           options: {
             data: {
               full_name: fullName,
+              last_name: lastName,
+              first_name: firstName,
+              middle_name: middleName || null,
+              suffix: suffix || null,
               student_number: role === 'student' ? studentNumber : 'N/A',
               role: role,
               program: role === 'student' ? program : null,

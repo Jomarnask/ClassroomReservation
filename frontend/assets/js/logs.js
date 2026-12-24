@@ -109,7 +109,7 @@
   }
 
   function nameText(l) {
-    const name = l.subject_name || '';
+    const name = l.subject_name ? (window.formatPersonName ? window.formatPersonName(l.subject_name) : l.subject_name) : '';
     const cls = l.subject_class || '';
     if (name && cls) return `${name} (${cls})`;
     return name || cls || '';
@@ -188,7 +188,7 @@
         email = session?.user?.email || '';
       } catch (_) { /* email is only cosmetic */ }
 
-      showProfile(admin.full_name, admin.role, email);
+      showProfile(window.formatPersonName ? window.formatPersonName(admin.full_name) : admin.full_name, admin.role, email);
       document.body.style.visibility = 'visible';
       return true;
     } catch (err) {
@@ -215,7 +215,7 @@
         const d = new Date(l.created_at);
         const rel = relTime(d);
         const chip = CATEGORY_CHIP[l.event_category] || 'bg-gray-100 text-gray-700 border-gray-300';
-        const name = l.subject_name || '';
+        const name = l.subject_name ? (window.formatPersonName ? window.formatPersonName(l.subject_name) : l.subject_name) : '';
         const cls = l.subject_class || '';
 
         return `
@@ -229,7 +229,7 @@
               <span class="inline-block px-2 py-0.5 rounded border text-[10px] font-bold whitespace-nowrap ${chip}">${esc(eventLabel(l.action_type))}</span>
             </td>
             <td class="py-3 px-4">
-              <span class="font-semibold text-gray-800">${esc(l.user_name || 'System')}</span>
+              <span class="font-semibold text-gray-800">${esc(l.user_name ? (window.formatPersonName ? window.formatPersonName(l.user_name) : l.user_name) : 'System')}</span>
               <span class="block text-[10px] text-gray-400 capitalize">${esc(l.user_role || 'system')}</span>
             </td>
             <td class="py-3 px-4 font-bold text-[#880000]">${l.room_name ? esc(l.room_name) : '<span class="text-gray-400 font-normal">—</span>'}</td>
